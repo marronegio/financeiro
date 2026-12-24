@@ -72,3 +72,9 @@ verify_jwt = true
 # Programa de indicação: código + estatísticas do usuário logado.
 [functions.referral]
 verify_jwt = true
+
+# Relógio: o aparelho não tem sessão do Supabase, se identifica com um segredo
+# próprio (hash em relogio_dispositivos). As ações da tela de Configurações
+# conferem o JWT dentro da função.
+[functions.relogio]
+verify_jwt = false

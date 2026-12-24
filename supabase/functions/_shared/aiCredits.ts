@@ -32,6 +32,17 @@ export async function consumeAiCredit(
     })
   }
 
+  return consumeAiCreditFor(userId, corsHeaders)
+}
+
+// O mesmo gate para quem já sabe de quem é a chamada (o relógio se identifica
+// com o segredo dele, não com um JWT).
+export async function consumeAiCreditFor(
+  userId: string,
+  corsHeaders: Record<string, string>,
+): Promise<Response | null> {
+  const jsonHeaders = { ...corsHeaders, 'Content-Type': 'application/json' }
+
   const admin = createClient(
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,

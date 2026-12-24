@@ -6,6 +6,7 @@ import CropEditor from './CropEditor.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import PinDialog from './PinDialog.jsx';
 import EyeIcon from './EyeIcon.jsx';
+import RelogioCard from './RelogioCard.jsx';
 import PasswordChecklist from './PasswordChecklist.jsx';
 import { isStrongPassword } from '../password.js';
 
@@ -539,6 +540,9 @@ export default function ConfiguracoesPanel({
           </div>
         </div>
       </div>
+
+      {/* Relógio: usa o Mr. Din, que é do Pro. */}
+      {!isFree && <RelogioCard perfil={activeProfile} perfis={profiles} isDuo={isDuo} />}
 
       {/* Visão do casal (Duo): aceite de compartilhamento deste perfil. Fica
           dentro do perfil de propósito — quem tem PIN protege também esta

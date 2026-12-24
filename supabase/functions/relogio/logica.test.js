@@ -1,0 +1,90 @@
+import { describe, it, expect } from 'vitest';
+import { aplicar, desfazer, disseForma, hojeBrasilia, interpretar, mensagens } from './logica.js';
+import { createDefaultState } from '../../../src/state.js';
+
+const msg = (...calls) => ({
+  tool_calls: calls.map(([name, args = {}]) => ({ function: { name, arguments: JSON.stringify(args) } })),
+});
+const perfil = (extra) => ({ name: 'Você', rev: 3, data: { ...createDefaultState(), ...extra } });
+const hoje = new Date(2026, 11, 24);
+const mercado = { nome: 'Mercado', valor: 45, categoria: 'alimentacao' };
+
+describe('interpretar', () => {
+  it('lança quando a forma foi dita', () => {
+    const r = interpretar(msg(['adicionar_gasto_debito', mercado]), '45 de mercado no débito');
+    expect(r).toEqual({ tipo: 'lancar', acoes: [{ nome: 'adicionar_gasto_debito', args: mercado }] });
+  });
+  it('pergunta a forma mesmo quando o modelo chuta', () => {
+    expect(interpretar(msg(['adicionar_compra_cartao', mercado]), '45 de mercado').tipo).toBe('forma');
+  });
+  it('não lança metade: se falta a forma de um, pergunta', () => {
+    const m = msg(['adicionar_gasto_debito', mercado], ['perguntar_forma_pagamento']);
+    expect(interpretar(m, '45 mercado no pix e 20 de uber').tipo).toBe('forma');
+  });
+  it('o botão manda na lista', () => {
+    const r = interpretar(msg(['adicionar_compra_cartao', mercado]), '45 de mercado', 'debito');
+    expect(r.acoes[0].nome).toBe('adicionar_gasto_debito');
+  });
+  it('o botão não atropela a forma dita na frase', () => {
+    const m = msg(['adicionar_gasto_debito', mercado], ['adicionar_compra_cartao', { nome: 'Uber', valor: 20 }]);
+    const r = interpretar(m, '45 mercado no pix e 20 de uber', 'credito');
+    expect(r.acoes.map((a) => a.nome)).toEqual(['adicionar_gasto_debito', 'adicionar_compra_cartao']);
+  });
+  it('assinatura não pergunta forma', () => {
+    expect(interpretar(msg(['adicionar_assinatura', { nome: 'Netflix', valor: 39.9 }]), 'netflix 39,90').tipo).toBe('lancar');
+  });
+  it('sem valor válido não lança', () => {
+    for (const valor of [0, -5, 'abc', undefined]) {
+      expect(interpretar(msg(['adicionar_gasto_debito', { nome: 'X', valor }]), 'x no pix').tipo).toBe('mensagem');
+    }
+  });
+  it('resposta vazia ou só texto vira mensagem', () => {
+    expect(interpretar({}, 'oi').texto).toMatch(/Não entendi/);
+    expect(interpretar(msg(['responder', { texto: 'Quanto foi?' }]), 'mercado').texto).toBe('Quanto foi?');
+  });
+});
+
+it('reconhece formas de pagamento com e sem acento', () => {
+  for (const t of ['no Crédito', 'no debito', 'paguei no PIX', 'à vista']) expect(disseForma(t)).toBe(true);
+  for (const t of ['45 de mercado', 'pixel novo 3000']) expect(disseForma(t)).toBe(false);
+});
+
+describe('aplicar e desfazer', () => {
+  const acoes = [{ nome: 'adicionar_gasto_debito', args: mercado }];
+
+  it('grava só a lista que mudou, no formato do app', () => {
+    const r = aplicar(perfil(), acoes, hoje);
+    expect(Object.keys(r.patch)).toEqual(['debito']);
+    expect(r.patch.debito.at(-1)).toEqual({ nome: 'Mercado', valor: '45,00', cat: 'alimentacao' });
+    expect(r.resposta.itens[0]).toMatchObject({ nome: 'Mercado', onde: 'Débito/Pix' });
+    expect(r.resposta.itens[0].valor).toMatch(/45,00/);
+  });
+  it('fecha o mês vencido antes de lançar', () => {
+    const p = perfil({
+      fechamentoDia: '20', fechamentoAuto: true, ultimoFechamento: '2026-11',
+      debito: [{ nome: 'Velho', valor: '10,00', cat: '' }],
+    });
+    const { patch } = aplicar(p, acoes, hoje);
+    expect(patch.historico).toHaveLength(1);
+    expect(patch.historico[0].totais.comprasDebito).toBe(10);
+    expect(patch.debito.map((d) => d.nome)).toEqual(['', 'Mercado']);
+  });
+  it('desfaz só o item lançado, mesmo com chaves em outra ordem (jsonb)', () => {
+    const r = aplicar(perfil({ debito: [{ nome: 'Uber', valor: '20,00', cat: '' }] }), acoes, hoje);
+    const p = perfil({ debito: [{ cat: 'alimentacao', nome: 'Mercado', valor: '45,00' }, r.patch.debito[0]] });
+    expect(desfazer(p, r.itens)).toEqual({ debito: [{ nome: 'Uber', valor: '20,00', cat: '' }] });
+  });
+  it('não desfaz o que já foi editado', () => {
+    const r = aplicar(perfil(), acoes, hoje);
+    expect(desfazer(perfil({ debito: [{ nome: 'Mercado', valor: '50,00', cat: '' }] }), r.itens)).toBe(null);
+  });
+});
+
+it('usa o dia de Brasília, não o de UTC', () => {
+  expect(hojeBrasilia(new Date('2026-12-25T01:30:00Z')).getDate()).toBe(24);
+});
+
+it('a resposta do botão entra na instrução', () => {
+  expect(mensagens('x', 'credito', createDefaultState(), ['R'])[0].content).toMatch(/foram no crédito/);
+  expect(mensagens('x', undefined, createDefaultState(), ['R'])[0].content).not.toMatch(/já respondeu/);
+});

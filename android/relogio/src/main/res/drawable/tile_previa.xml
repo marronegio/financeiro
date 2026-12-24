@@ -1,0 +1,5 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="oval"><solid android:color="#000000" /><size android:width="200dp" android:height="200dp" /></shape></item>
+    <item android:bottom="60dp" android:left="60dp" android:right="60dp" android:top="60dp"><shape android:shape="oval"><solid android:color="#635BFF" /></shape></item>
+    <item android:bottom="80dp" android:drawable="@drawable/ic_mic" android:left="80dp" android:right="80dp" android:top="80dp" />
+</layer-list>

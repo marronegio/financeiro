@@ -1,0 +1,73 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+
+// Mesma chave do app do celular (android/key.properties, fora do git): a Play
+// exige pacote e assinatura iguais para tratar os dois como o mesmo app.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
+// Endereço da função no Supabase. É público (vai também no site).
+def supabaseUrl = 'https://kbyobwxpsyntfygtqjir.supabase.co'
+
+android {
+    namespace = 'com.dinprev.relogio'
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId 'com.dinprev.app'
+        minSdkVersion 30 // Wear OS 3 (Galaxy Watch4 em diante)
+        targetSdkVersion 35
+        // Celular e relógio dividem o pacote, então os códigos não podem colidir:
+        // os do relógio começam em 1.000.000.
+        versionCode 1000001
+        versionName '1.0.0'
+        buildConfigField 'String', 'FUNCAO_URL', "\"${supabaseUrl}/functions/v1/relogio\""
+    }
+    buildFeatures {
+        buildConfig true
+        compose true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile file(keystoreProperties['storeFile'])
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation platform('androidx.compose:compose-bom:2025.10.01')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.activity:activity-compose:1.11.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4'
+    implementation 'androidx.wear.compose:compose-material3:1.5.4'
+    implementation 'androidx.wear.compose:compose-foundation:1.5.4'
+    implementation 'androidx.wear:wear-input:1.1.0'
+    implementation 'androidx.wear.tiles:tiles:1.5.0'
+    implementation 'androidx.wear.protolayout:protolayout:1.3.0'
+    implementation 'androidx.concurrent:concurrent-futures:1.3.0'
+    implementation 'androidx.work:work-runtime-ktx:2.10.5'
+}
