@@ -1,6 +1,7 @@
 package com.dinprev.relogio
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +16,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
@@ -24,6 +27,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
@@ -44,14 +48,21 @@ private val Verde = Color(0xFF4ADE9F)
 private val Cores = ColorScheme(primary = Roxo, onPrimary = Color.White)
 
 @Composable
-fun MrDinApp(vm: MrDinViewModel, onFalar: () -> Unit, onDigitar: () -> Unit) {
+fun MrDinApp(
+    vm: MrDinViewModel,
+    onFalar: () -> Unit,
+    onTerminar: () -> Unit,
+    onCancelar: () -> Unit,
+    onDigitar: () -> Unit,
+) {
     MaterialTheme(colorScheme = Cores) {
         AppScaffold {
             val t = vm.tela
             // Copiando o código ou esperando a resposta: a tela não pode apagar.
             val view = LocalView.current
-            SideEffect { view.keepScreenOn = t is Tela.Conectar && t.codigo != null || t is Tela.Pensando }
+            SideEffect { view.keepScreenOn = t is Tela.Conectar && t.codigo != null || t is Tela.Pensando || t is Tela.Ouvindo }
             BackHandler(enabled = t is Tela.Lancado || t is Tela.Aviso) { vm.inicio() }
+            BackHandler(enabled = t is Tela.Ouvindo, onBack = onCancelar)
             when (t) {
                 is Tela.Conectar -> Conectar(t, vm::parear)
                 is Tela.Inicio -> {
@@ -64,6 +75,7 @@ fun MrDinApp(vm: MrDinViewModel, onFalar: () -> Unit, onDigitar: () -> Unit) {
                         }
                     }
                 }
+                is Tela.Ouvindo -> Ouvindo(t.parcial, { vm.volume }, onTerminar)
                 is Tela.Pensando -> Pensando(t.texto)
                 is Tela.Forma -> Forma(t.pendente, vm)
                 is Tela.Lancado -> Lancado(t, vm, onFalar)
@@ -93,6 +105,7 @@ private fun Pagina(conteudo: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun Fraco(texto: String, linhas: Int = 4) = Text(
     texto,
+    Modifier.fillMaxWidth(0.84f), // no alto do relógio redondo a linha é mais curta
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
     textAlign = TextAlign.Center,
@@ -123,13 +136,7 @@ private fun Conectar(t: Tela.Conectar, tentar: () -> Unit) = Pagina {
 @Composable
 private fun Inicio(aguardando: Int, onFalar: () -> Unit, onDigitar: () -> Unit) = Pagina {
     Fraco("O que gastou?")
-    IconButton(
-        onClick = onFalar,
-        modifier = Modifier.size(76.dp),
-        colors = IconButtonDefaults.filledIconButtonColors(),
-    ) {
-        Icon(painterResource(R.drawable.ic_mic), "Falar um gasto", Modifier.size(38.dp))
-    }
+    Microfone("Falar um gasto", onFalar)
     TextoBotao("Digitar", onDigitar)
     if (aguardando > 0) {
         Fraco("$aguardando na fila")
@@ -143,6 +150,37 @@ private fun Botao(
     onClick: () -> Unit,
 ) = Button(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), colors = cores) {
     Text(texto, Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+}
+
+@Composable
+private fun Microfone(descricao: String, onClick: () -> Unit, modifier: Modifier = Modifier) = IconButton(
+    onClick = onClick,
+    modifier = modifier.size(76.dp),
+    colors = IconButtonDefaults.filledIconButtonColors(),
+) {
+    Icon(painterResource(R.drawable.ic_mic), descricao, Modifier.size(38.dp))
+}
+
+/** O mesmo botão, no mesmo lugar, com um halo que cresce com a voz. Tocar encerra a frase. */
+@Composable
+private fun Ouvindo(parcial: String, volume: () -> Float, onTerminar: () -> Unit) = Pagina {
+    val halo by animateFloatAsState(volume(), label = "halo")
+    Text("Ouvindo…", Modifier.padding(bottom = 6.dp), style = MaterialTheme.typography.bodySmall, color = Verde)
+    Microfone(
+        "Terminar de falar",
+        onTerminar,
+        Modifier.drawBehind { drawCircle(Roxo.copy(alpha = 0.4f), size.minDimension / 2 * (1.05f + 0.15f * halo)) },
+    )
+    Text(
+        parcial.ifEmpty { "Diga o valor, o que foi e como pagou" },
+        style = MaterialTheme.typography.bodySmall,
+        color = if (parcial.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
+        textAlign = TextAlign.Center,
+        minLines = 2, // o botão não pula quando as palavras chegam
+        maxLines = 3,
+        overflow = TextOverflow.StartEllipsis,
+        modifier = Modifier.padding(top = 8.dp),
+    )
 }
 
 /** Botão só de texto, com altura de toque confortável. */

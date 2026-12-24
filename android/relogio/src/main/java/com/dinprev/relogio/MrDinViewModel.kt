@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.os.Build
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -19,6 +20,7 @@ import java.util.UUID
 sealed interface Tela {
     data class Conectar(val codigo: String?, val erro: Boolean = false) : Tela
     data class Inicio(val aguardando: Int = 0) : Tela
+    data class Ouvindo(val parcial: String) : Tela
     data class Pensando(val texto: String) : Tela
     data class Forma(val pendente: Pendente) : Tela
     data class Lancado(val id: String, val itens: List<Linha>) : Tela
@@ -32,6 +34,9 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
 
     var tela by mutableStateOf<Tela>(if (guarda.conectado) Tela.Inicio() else Tela.Conectar(null))
         private set
+
+    /** Altura da voz agora (0 a 1), para o botão reagir. */
+    var volume by mutableFloatStateOf(0f)
 
     val conectado get() = guarda.conectado
 
@@ -79,6 +84,19 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
                 tela = Tela.Conectar(null, erro = true)
             }
         }
+    }
+
+    fun ouvindo(parcial: String) {
+        if (parcial.isEmpty()) volume = 0f
+        tela = Tela.Ouvindo(parcial)
+    }
+
+    fun parouDeOuvir() {
+        if (tela is Tela.Ouvindo) inicio()
+    }
+
+    fun avisar(texto: String) {
+        tela = Tela.Aviso(texto)
     }
 
     fun falou(texto: String?) {

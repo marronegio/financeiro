@@ -22,5 +22,5 @@ Gráficos, histórico, edição, Gemini (fase seguinte), notificações no reló
 - O servidor importa `applyAiAction` e `applyRollover` de `src/`: uma regra só. O fechamento automático roda antes do lançamento, na data de Brasília.
 - Gravação e registro do lançamento na mesma transação, conferindo o `rev` do perfil, como o `patch_profile`.
 - O perfil (Duo) é o que estava ativo ao conectar.
-- Voz pelo reconhecimento do próprio relógio (sem Whisper, sem permissão de microfone).
+- Voz pelo reconhecimento do próprio relógio (sem Whisper), dentro do nosso botão: a tela do sistema pedia para escolher o reconhecedor a cada uso.
 - Mesmo pacote (`com.dinprev.app`) e mesma assinatura do app do celular; módulo `android/relogio`, Wear OS 3+.

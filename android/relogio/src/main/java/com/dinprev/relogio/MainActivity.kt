@@ -1,34 +1,61 @@
 package com.dinprev.relogio
 
-import android.app.Activity
+import android.Manifest.permission.RECORD_AUDIO
 import android.app.RemoteInput
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
-import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.util.Log
+import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import androidx.wear.input.RemoteInputIntentHelper
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<MrDinViewModel>()
 
-    private val voz = registerForActivityResult(StartActivityForResult()) { r ->
-        val frases = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-        vm.falou(if (r.resultCode == Activity.RESULT_OK) frases?.firstOrNull() else null)
+    private val ouvidor by lazy { Ouvidor(this, saida) }
+
+    private val saida = object : Ouvidor.Saida {
+        override fun pronto() = vibrar()
+        override fun parcial(texto: String) = vm.ouvindo(texto)
+        override fun volume(nivel: Float) {
+            vm.volume = nivel
+        }
+        override fun ouviu(texto: String) = vm.falou(texto)
+        override fun naoOuviu(erro: Int) = when (erro) {
+            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                vm.avisar("Não ouvi nada. Toque em Falar e tente de novo.")
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                vm.avisar("Sem conexão para ouvir. Tente de novo ou use Digitar.")
+            else -> {
+                Log.w("DinPrev", "reconhecimento de voz: erro $erro")
+                vm.avisar("Não consegui ouvir agora. Tente de novo ou use Digitar.")
+            }
+        }
     }
 
-    // Entrada de texto do sistema (voz ou teclado): reserva para relógio sem
-    // reconhecimento de voz, e para quem está num lugar barulhento.
+    private val permissao = registerForActivityResult(RequestPermission()) { deu ->
+        if (deu) escutar() else vm.avisar("Permita o microfone para o DinPrev nas configurações do relógio, ou use Digitar.")
+    }
+
+    // Entrada de texto do sistema: o "Digitar", e a reserva para relógio sem
+    // reconhecimento de voz.
     private val texto = registerForActivityResult(StartActivityForResult()) { r ->
         vm.falou(r.data?.let(RemoteInput::getResultsFromIntent)?.getCharSequence(CAMPO)?.toString())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MrDinApp(vm, onFalar = ::ouvir, onDigitar = ::digitar) }
+        setContent { MrDinApp(vm, ::ouvir, ouvidor::terminar, ::calar, ::digitar) }
         if (savedInstanceState == null) abrirPeloAtalho(intent)
     }
 
@@ -42,21 +69,40 @@ class MainActivity : ComponentActivity() {
         vm.retomar()
     }
 
+    // Saiu da tela (ou baixou o pulso até ela apagar): solta o microfone.
+    override fun onStop() {
+        super.onStop()
+        calar()
+    }
+
+    private fun calar() {
+        ouvidor.cancelar()
+        vm.parouDeOuvir()
+    }
+
     /** O tile manda `falar=true`: já abre ouvindo. */
     private fun abrirPeloAtalho(intent: Intent) {
         if (intent.getBooleanExtra(EXTRA_FALAR, false) && vm.conectado) ouvir()
     }
 
-    private fun ouvir() {
-        val pedido = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "O que você gastou?")
-        try {
-            voz.launch(pedido)
-        } catch (_: ActivityNotFoundException) {
-            digitar()
+    private fun ouvir() = when {
+        !ouvidor.disponivel() -> digitar()
+        checkSelfPermission(RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> escutar()
+        else -> permissao.launch(RECORD_AUDIO)
+    }
+
+    /** O microfone só é liberado com o app na frente, e o atalho chega antes disso. */
+    private fun escutar() {
+        lifecycleScope.launch {
+            lifecycle.withResumed {
+                vm.ouvindo("")
+                ouvidor.comecar()
+            }
         }
+    }
+
+    private fun vibrar() {
+        window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
     }
 
     private fun digitar() {
