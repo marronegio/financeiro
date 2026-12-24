@@ -4,6 +4,7 @@ import { applyAiAction } from '../../../src/lib/aiActions.js';
 import { applyRollover } from '../../../src/history.js';
 import { migrateProfile, getCardCategories } from '../../../src/state.js';
 import { BRL, compute, computeParcela, toNumber } from '../../../src/money.js';
+import { buildVencimentoNotifications } from '../../../src/lib/vencimentos.js';
 
 // ferramenta → lista do estado e como dizer isso na telinha.
 const DESTINOS = {
@@ -135,6 +136,39 @@ export function aplicar(perfil, acoes, hoje) {
   return { patch: diferenca(antes, data), itens, resposta: { tipo: 'lancado', itens: linhas } };
 }
 
+// A fatura repartida para o arco do cartão. `fracao` é sobre o limite; as parcelas
+// futuras não estão na fatura, mas já ocupam o limite, como no "Limite disponível"
+// do app. Sem limite informado, o arco mostra só a divisão da fatura.
+function partesDoCartao(c) {
+  const futuras = c.parcelaRestanteCartao - c.parcelaMensalCartao;
+  const partes = [
+    ['vista', 'À vista', c.totCartao],
+    ['parcelas', 'Parcelas', c.parcelaMensalCartao],
+    ['assinaturas', 'Assinaturas', c.totAss],
+    ['futuras', 'Parcelas futuras', futuras],
+  ];
+  const temLimite = c.limiteCartao > 0;
+  // Os abates encolhem o arco inteiro por igual: não são de uma parte só.
+  const bruto = partes.reduce((s, [id, , v]) => s + (temLimite || id !== 'futuras' ? v : 0), 0);
+  const usado = temLimite ? Math.max(0, c.limiteUsado) : bruto;
+  const base = Math.max(c.limiteCartao, usado);
+  const fracao = (id, v) =>
+    bruto > 0 && base > 0 && (temLimite || id !== 'futuras') ? (v / bruto) * (usado / base) : 0;
+  return partes
+    .map(([id, nome, v]) => ({ id, nome, valor: BRL(v), fracao: fracao(id, v) }))
+    .concat(c.totAbates > 0 ? [{ id: 'abates', nome: 'Abates', valor: BRL(-c.totAbates), fracao: 0 }] : []);
+}
+
+// Lembretes das despesas fixas: dia ('AAAA-MM-DD') em que o relógio avisa, às 9h dele.
+function avisos(data, hoje) {
+  if (data.pushVencimentos === false) return [];
+  const manha = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const dois = (n) => String(n).padStart(2, '0');
+  return buildVencimentoNotifications(data.despesas, manha).map(({ id, at, title, body }) => ({
+    id, dia: `${at.getFullYear()}-${dois(at.getMonth() + 1)}-${dois(at.getDate())}`, titulo: title, texto: body,
+  }));
+}
+
 // O que o relógio mostra: os dois números da tela inicial, pela mesma conta do
 // Resumo do app, e as listas das telas ao lado, da mais nova para a mais antiga.
 // O mês vencido entra fechado, como o app mostraria, mas nada é gravado aqui.
@@ -142,10 +176,16 @@ export function resumir(perfil, hoje) {
   const data = applyRollover(migrateProfile(perfil).data, hoje);
   const c = compute(data);
   const nome = (it) => String(it.nome || '').trim() || 'Sem nome';
+  const renda = c.salario + c.rendaExtraNoPlano;
   return {
     cartao: BRL(c.faturaCartao),
     sobra: BRL(c.sobra),
     negativa: c.sobra < 0,
+    sobraFracao: renda > 0 ? Math.min(1, Math.max(0, c.sobra / renda)) : 0,
+    partes: partesDoCartao(c),
+    limitePct: c.limiteCartao > 0 ? Math.max(0, Math.round((c.limiteUsado / c.limiteCartao) * 100)) : null,
+    limiteLivre: c.limiteCartao > 0 ? BRL(c.limiteDisponivel) : null,
+    avisos: avisos(data, hoje),
     totalCompras: BRL(c.totCartao),
     // `item` volta igual no pedido de exclusão: as linhas do app não têm id.
     compras: data.cartao

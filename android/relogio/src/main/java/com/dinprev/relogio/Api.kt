@@ -13,6 +13,9 @@ data class Compra(val nome: String, val valor: String, val item: String)
 /** [pago] vai de 0 a 1. */
 data class Parcela(val nome: String, val valor: String, val parcela: String, val pago: Float)
 
+/** Um pedaço do arco do cartão. [fracao] (0 a 1) é sobre o limite, ou sobre a fatura se não há limite. */
+data class Parte(val id: String, val nome: String, val valor: String, val fracao: Float)
+
 /** O que as telas mostram, já escrito em reais. Listas null = guardado por uma versão antiga. */
 data class Resumo(
     val cartao: String,
@@ -22,6 +25,13 @@ data class Resumo(
     val compras: List<Compra>?,
     val totalParcelas: String?,
     val parcelas: List<Parcela>?,
+    /** Sobra sobre a renda do mês, de 0 a 1. */
+    val sobraFracao: Float,
+    val partes: List<Parte>,
+    /** Quanto do limite está ocupado, em %. null = a pessoa não informou o limite. */
+    val limitePct: Int?,
+    val limiteLivre: String?,
+    val lembretes: List<Lembrete>,
     /** A resposta como veio, para guardar no relógio. */
     val bruto: String,
 ) {
@@ -36,6 +46,15 @@ data class Resumo(
                 lista("compras") { Compra(it.getString("nome"), it.getString("valor"), it.getJSONObject("item").toString()) },
                 o.optString("totalParcelas").ifEmpty { null },
                 lista("parcelas") { Parcela(it.getString("nome"), it.getString("valor"), it.getString("parcela"), it.optInt("pct") / 100f) },
+                o.optDouble("sobraFracao", 0.0).toFloat(),
+                lista("partes") {
+                    Parte(it.getString("id"), it.getString("nome"), it.getString("valor"), it.getDouble("fracao").toFloat())
+                }.orEmpty(),
+                if (o.isNull("limitePct")) null else o.getInt("limitePct"),
+                if (o.isNull("limiteLivre")) null else o.getString("limiteLivre"),
+                lista("avisos") {
+                    Lembrete(it.getInt("id"), it.getString("dia"), it.getString("titulo"), it.getString("texto"))
+                }.orEmpty(),
                 texto,
             )
         }

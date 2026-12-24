@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import androidx.wear.compose.material3.TextButton
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.curvedText
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @Composable
 fun MrDinApp(
@@ -56,6 +58,7 @@ fun MrDinApp(
     onTerminar: () -> Unit,
     onCancelar: () -> Unit,
     onDigitar: () -> Unit,
+    onHaLembretes: () -> Unit,
 ) {
     Tema {
         AppScaffold(timeText = { Hora() }) {
@@ -72,6 +75,8 @@ fun MrDinApp(
             when (t) {
                 is Tela.Conectar -> Conectar(t, vm::parear)
                 is Tela.Inicio -> {
+                    val haLembretes = vm.resumo?.lembretes?.isNotEmpty() == true
+                    LaunchedEffect(haLembretes) { if (haLembretes) onHaLembretes() }
                     val paginas = rememberPagerState(vm.pagina) { 3 }
                     LaunchedEffect(paginas.currentPage) { vm.pagina = paginas.currentPage }
                     // As bolinhas ficam sempre à vista: são o único sinal de que há mais ao lado.
@@ -167,6 +172,7 @@ private fun PaginaMicrofone(
     descricao: String,
     onClick: () -> Unit,
     volume: () -> Float,
+    atras: @Composable () -> Unit = {},
     extra: (@Composable () -> Unit)? = null,
     topo: @Composable ColumnScope.() -> Unit,
 ) {
@@ -175,6 +181,8 @@ private fun PaginaMicrofone(
         Modifier.fillMaxSize().bordasSuaves(baixo = false).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Box(contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.size(lado.dp)) { atras() }
         Column(
             Modifier.fillMaxWidth().heightIn(min = lado.dp).padding(top = (lado * 0.17f).dp, bottom = (lado * 0.09f).dp),
             verticalArrangement = Arrangement.SpaceBetween,
@@ -188,6 +196,7 @@ private fun PaginaMicrofone(
             )
             Microfone(descricao, onClick, volume, (lado * 0.24f).dp.coerceAtLeast(48.dp), Modifier)
         }
+        }
         if (extra != null) {
             extra()
             Spacer(Modifier.height((lado * 0.2f).dp))
@@ -195,25 +204,68 @@ private fun PaginaMicrofone(
     }
 }
 
-/** O cartão "Resultado do mês" do app: a sobra em destaque e a fatura na linha de baixo. */
+/** As cores da "Resumo da fatura" do app. */
+private fun corDaParte(id: String) = when (id) {
+    "vista" -> Credito
+    "parcelas" -> Debito
+    "assinaturas" -> Assinatura
+    "futuras" -> Debito.copy(alpha = 0.55f)
+    else -> Verde
+}
+
+/** Os números soltos no centro e, na borda, um arco para cada um. Abaixo da dobra, a conta aberta. */
 @Composable
-private fun Inicio(resumo: Resumo?, aguardando: Int, onFalar: () -> Unit, onDigitar: () -> Unit) =
-    PaginaMicrofone("Falar um gasto", onFalar, { 0f }, extra = { TextoBotao("Digitar", onDigitar) }) {
-        Column(Modifier.fillMaxWidth().cartao().padding(horizontal = 13.dp, vertical = 9.dp)) {
-            Titulo("Sobra disponível")
-            Valor(
-                resumo?.sobra ?: "…", 28.sp, Modifier.fillMaxWidth(),
-                if (resumo?.negativa == true) Vermelho else Verde, destaque = true,
+private fun Inicio(resumo: Resumo?, aguardando: Int, onFalar: () -> Unit, onDigitar: () -> Unit) {
+    val lado = LocalConfiguration.current.screenWidthDp
+    val partes = resumo?.partes.orEmpty()
+    PaginaMicrofone(
+        "Falar um gasto", onFalar, { 0f },
+        atras = {
+            Arcos(
+                esquerda = partes.map { it.fracao to corDaParte(it.id) },
+                direita = listOf((resumo?.sobraFracao ?: 0f) to Verde),
+                textoEsquerda = when {
+                    partes.isEmpty() -> ""
+                    resumo?.limitePct != null -> "${resumo.limitePct}% do limite"
+                    else -> "Fatura"
+                },
+                textoDireita = when {
+                    partes.isEmpty() -> ""
+                    resumo?.negativa == true -> "Sem sobra"
+                    else -> "${((resumo?.sobraFracao ?: 0f) * 100).roundToInt()}% da renda"
+                },
+                alertaDireita = resumo?.negativa == true,
+                alertaEsquerda = (resumo?.limitePct ?: 0) > 100,
             )
-            Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(Fio))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Ponto(Credito)
-                Text("Cartão", Modifier.padding(start = 6.dp, end = 8.dp), style = MaterialTheme.typography.bodySmall, color = Suave)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Valor(resumo?.cartao ?: "…", 14.sp) }
+        },
+        extra = {
+            Column(Modifier.fillMaxWidth(0.76f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (p in partes) if (p.fracao > 0f || p.id == "abates") LinhaDaConta(corDaParte(p.id), p.nome, p.valor)
+                resumo?.limiteLivre?.let { LinhaDaConta(null, "Limite livre", it) }
             }
-        }
+            TextoBotao("Digitar", onDigitar)
+        },
+    ) {
+        Titulo("Sobra", Modifier.padding(top = (lado * 0.03f).dp), tamanho = letraDaTela(0.046f))
+        Valor(
+            resumo?.sobra ?: "…", letraDaTela(0.117f), Modifier.widthIn(max = (lado * 0.56f).dp),
+            if (resumo?.negativa == true) Vermelho else Verde, destaque = true,
+        )
+        Titulo("Cartão", Modifier.padding(top = (lado * 0.02f).dp), tamanho = letraDaTela(0.046f))
+        Valor(resumo?.cartao ?: "…", letraDaTela(0.084f), Modifier.widthIn(max = (lado * 0.56f).dp), destaque = true)
         if (aguardando > 0) Text("$aguardando na fila", style = MaterialTheme.typography.bodyExtraSmall, color = Suave)
     }
+}
+
+@Composable
+private fun LinhaDaConta(cor: Color?, nome: String, valor: String) = Row(verticalAlignment = Alignment.CenterVertically) {
+    if (cor != null) Ponto(cor)
+    Text(
+        nome, Modifier.padding(start = if (cor != null) 6.dp else 0.dp, end = 6.dp),
+        style = MaterialTheme.typography.bodySmall, color = Suave, maxLines = 1,
+    )
+    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Valor(valor, 13.sp) }
+}
 
 /** O mesmo botão, no mesmo lugar, com o halo seguindo a voz. Tocar encerra a frase. */
 @Composable

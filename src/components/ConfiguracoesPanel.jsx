@@ -519,11 +519,11 @@ export default function ConfiguracoesPanel({
           </div>
         </div>
         <p className="hint" style={{ borderTop: 'none', marginTop: 14, paddingTop: 0, marginBottom: 14 }}>
-          No aplicativo do celular, você também recebe uma notificação às 9h quando uma
+          No aplicativo do celular e no relógio, você também recebe uma notificação às 9h quando uma
           despesa fixa vence amanhã ou vence hoje. Despesa já marcada como paga não gera aviso.
         </p>
         <div className="cfg-appearance">
-          <span className="field-label" style={{ margin: 0 }}>Notificações no celular</span>
+          <span className="field-label" style={{ margin: 0 }}>Notificações no celular e no relógio</span>
           <div className="seg">
             <button
               className={pushVencimentos ? 'active' : ''}

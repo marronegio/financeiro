@@ -1,10 +1,12 @@
 package com.dinprev.relogio
 
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
 import android.app.RemoteInput
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.speech.SpeechRecognizer
 import android.util.Log
@@ -47,6 +49,16 @@ class MainActivity : ComponentActivity() {
         if (deu) escutar() else vm.avisar("Permita o microfone para o DinPrev nas configurações do relógio, ou use Digitar.")
     }
 
+    private val permissaoAvisos = registerForActivityResult(RequestPermission()) { Avisos.agendar(this) }
+
+    /** Só pede quando há conta para lembrar: aí a pergunta faz sentido. */
+    private fun pedirAvisos() {
+        val guarda = Guarda(this)
+        if (Build.VERSION.SDK_INT < 33 || Avisos.permitidos(this) || guarda.pediuAvisos) return
+        guarda.pediuAvisos = true
+        permissaoAvisos.launch(POST_NOTIFICATIONS)
+    }
+
     // Entrada de texto do sistema: o "Digitar", e a reserva para relógio sem
     // reconhecimento de voz.
     private val texto = registerForActivityResult(StartActivityForResult()) { r ->
@@ -55,7 +67,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MrDinApp(vm, ::ouvir, ouvidor::terminar, ::calar, ::digitar) }
+        setContent { MrDinApp(vm, ::ouvir, ouvidor::terminar, ::calar, ::digitar, ::pedirAvisos) }
         if (savedInstanceState == null) abrirPeloAtalho(intent)
     }
 

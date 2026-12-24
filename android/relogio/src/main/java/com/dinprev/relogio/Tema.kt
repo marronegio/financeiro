@@ -30,6 +30,7 @@ val Vermelho = Color(0xFFF1796B)
 val Perigo = Color(0xFFD94B41) // botão de excluir, com letra branca por cima
 val Credito = Color(0xFFE6A93B)
 val Debito = Color(0xFF6B9BD6)
+val Assinatura = Color(0xFF9B6BFF)
 
 /** Hanken Grotesk, a mesma do app. */
 val Hanken = FontFamily(

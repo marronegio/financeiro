@@ -5,7 +5,8 @@
 ## O que faz
 - Toca no atalho (tile) ou abre o app, fala, e vê o que foi lançado, com **Desfazer**.
 - Visual: as peças do tema escuro do app (marinho, cartões com borda fina, títulos e valores em IBM Plex Mono, sobra em verde, crédito em laranja, × para excluir), reunidas em `Pecas.kt` e `Tema.kt`. Mudou em `src/styles.css`, muda lá.
-- Tela inicial: o cartão "Resultado do mês" do app, com a sobra em destaque e a fatura do cartão embaixo, e o botão do Mr. Din, pequeno, no centro.
+- Tela inicial: sobra e cartão soltos no centro e, na borda, um arco para cada um. O da esquerda é o cartão sobre o limite, em pedaços (à vista, parcelas do mês, assinaturas e, mais apagadas, as parcelas futuras, que também ocupam o limite). Sem limite informado, mostra só a divisão da fatura. O da direita é a sobra sobre a renda. Rolando, a conta aberta por valor. Botão do Mr. Din pequeno no centro.
+- Lembretes das despesas fixas: os mesmos do celular (`src/lib/vencimentos.js`), às 9h do relógio. Alarme local; antes de avisar, busca a lista para não cobrar conta paga, e sem rede usa a guardada. Com o relógio avisando, a cópia das notificações do celular é desligada para não vir em dobro.
 - Deslizando para o lado: compras do crédito à vista (nome, valor e excluir, com confirmação) e, depois, as parcelas em aberto.
 - Compra sem forma de pagamento: o relógio mostra **Crédito** e **Débito/Pix**. Nada é lançado antes da resposta.
 - Conexão única: o relógio mostra um código de 6 dígitos, digitado em DinPrev → Configurações → Relógio. Lá também se desconecta.

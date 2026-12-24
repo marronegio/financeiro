@@ -96,6 +96,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
             } ?: return@launch
             resumo = novo
             guarda.resumo = novo
+            Avisos.agendar(getApplication())
         }
     }
 
@@ -105,6 +106,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
         atualizando?.cancel()
         resumo = null
         guarda.resumo = null
+        Avisos.agendar(getApplication())
         tela = Tela.Conectar(null)
         pareando = viewModelScope.launch {
             try {

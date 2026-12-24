@@ -33,6 +33,16 @@ class Guarda(context: Context) {
         get() = prefs.getBoolean("conectado", false)
         set(v) = prefs.edit { putBoolean("conectado", v) }
 
+    /** Lembretes que já apareceram, para não repetir. */
+    var avisados: Set<Int>
+        get() = prefs.getStringSet("avisados", null).orEmpty().map(String::toInt).toSet()
+        set(v) = prefs.edit { putStringSet("avisados", v.map(Int::toString).toSet()) }
+
+    /** A permissão de notificar só é pedida uma vez. */
+    var pediuAvisos: Boolean
+        get() = prefs.getBoolean("pediuAvisos", false)
+        set(v) = prefs.edit { putBoolean("pediuAvisos", v) }
+
     /** Os últimos totais vistos: aparecem na hora, enquanto os novos chegam. */
     var resumo: Resumo?
         get() = prefs.getString("resumo", null)?.let(Resumo::ler)

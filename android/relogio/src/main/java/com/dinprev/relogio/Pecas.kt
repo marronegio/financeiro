@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -59,12 +61,16 @@ fun Modifier.cartao(cor: Color = Cartao, raio: Dp = 14.dp) =
 
 /** `.card-title`: maiúsculas espaçadas em letra de máquina. */
 @Composable
-fun Titulo(texto: String, modifier: Modifier = Modifier, cor: Color = Suave) = BasicText(
+fun Titulo(texto: String, modifier: Modifier = Modifier, cor: Color = Suave, tamanho: TextUnit = 11.sp) = BasicText(
     texto.uppercase(), modifier,
     style = TextStyle(fontFamily = Mono, fontWeight = FontWeight.SemiBold, letterSpacing = 0.08.em, color = cor),
     maxLines = 1, softWrap = false,
-    autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp),
+    autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = tamanho),
 )
+
+/** Letra presa ao tamanho da tela, e não à do sistema: para o que divide espaço com a borda. */
+@Composable
+fun letraDaTela(parte: Float) = with(LocalDensity.current) { (LocalConfiguration.current.screenWidthDp * parte).dp.toSp() }
 
 /** Dinheiro sempre inteiro: encolhe em vez de cortar, porque um dígito a menos vira outro valor. */
 @Composable

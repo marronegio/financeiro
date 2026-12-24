@@ -102,6 +102,52 @@ describe('resumir', () => {
   });
 });
 
+describe('arco do cartão', () => {
+  const tudo = {
+    cartao: [{ nome: 'A', valor: '100,00' }], assinaturas: [{ nome: 'B', valor: '50,00' }],
+    parcelamentos: [{ nome: 'C', total: '400,00', parcelas: '4', pagas: '1' }],
+  };
+  const fr = (r) => Object.fromEntries(r.partes.map((p) => [p.id, +p.fracao.toFixed(3)]));
+
+  it('reparte sobre o limite, contando as parcelas futuras', () => {
+    const r = resumir(perfil({ ...tudo, limiteCartao: '1.000,00' }), hoje);
+    expect(fr(r)).toEqual({ vista: 0.1, parcelas: 0.1, assinaturas: 0.05, futuras: 0.2 });
+    expect(r.limitePct).toBe(45);
+    expect(r.limiteLivre).toMatch(/550,00/);
+  });
+  it('limite estourado enche o arco, sem passar dele', () => {
+    const r = resumir(perfil({ ...tudo, limiteCartao: '300,00' }), hoje);
+    expect(r.partes.reduce((s, p) => s + p.fracao, 0)).toBeCloseTo(1);
+    expect(r.limitePct).toBe(150);
+  });
+  it('sem limite mostra só a divisão da fatura', () => {
+    const r = resumir(perfil({ ...tudo, limiteCartao: '' }), hoje);
+    expect(fr(r)).toEqual({ vista: 0.4, parcelas: 0.4, assinaturas: 0.2, futuras: 0 });
+    expect(r.limitePct).toBe(null);
+  });
+  it('abate diminui o total ocupado; cartão vazio não quebra', () => {
+    const r = resumir(perfil({ ...tudo, limiteCartao: '1.000,00', abates: [{ nome: 'E', valor: '50,00' }] }), hoje);
+    expect(r.partes.reduce((s, p) => s + p.fracao, 0)).toBeCloseTo(0.4);
+    expect(r.partes.at(-1).id).toBe('abates');
+    expect(resumir(perfil({}), hoje).partes.every((p) => p.fracao === 0)).toBe(true);
+  });
+});
+
+describe('lembretes das despesas fixas', () => {
+  const dia = new Date(2026, 11, 24, 15, 30);
+  const luz = { nome: 'Luz', valor: '120,00', venc: '25' };
+  it('avisa na véspera e no dia, mesmo se já passou das 9h', () => {
+    const a = resumir(perfil({ despesas: [luz] }), dia).avisos;
+    expect(a.slice(0, 2).map((x) => x.dia)).toEqual(['2026-12-24', '2026-12-25']);
+    expect(a[0].titulo).toBe('Conta vence amanhã');
+    expect(a[0].texto).toMatch(/Luz vence amanhã.*120,00/);
+  });
+  it('conta paga não avisa neste mês, e o desligado não avisa nunca', () => {
+    expect(resumir(perfil({ despesas: [{ ...luz, pago: '2026-12' }] }), dia).avisos[0].dia).toBe('2027-01-24');
+    expect(resumir(perfil({ despesas: [luz], pushVencimentos: false }), dia).avisos).toEqual([]);
+  });
+});
+
 describe('telas ao lado', () => {
   const uber = { nome: 'Uber', valor: '20,00', cat: 'transporte' };
   const vazia = { nome: '', valor: '', cat: '' };
