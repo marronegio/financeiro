@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -28,37 +27,35 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.wear.compose.foundation.CurvedTextStyle
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.ButtonColors
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.ColorScheme
-import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.IconButton
-import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TextButton
+import androidx.wear.compose.material3.TimeText
+import androidx.wear.compose.material3.curvedText
 import kotlinx.coroutines.delay
-
-private val Roxo = Color(0xFF635BFF) // a cor da marca (styles.css)
-private val RoxoClaro = Color(0xFF8B7BFF)
-private val Vermelho = Color(0xFFFF8A80)
-private val Verde = Color(0xFF4ADE9F)
-private val Cores = ColorScheme(primary = Roxo, onPrimary = Color.White)
 
 @Composable
 fun MrDinApp(
@@ -68,9 +65,15 @@ fun MrDinApp(
     onCancelar: () -> Unit,
     onDigitar: () -> Unit,
 ) {
-    MaterialTheme(colorScheme = Cores) {
-        AppScaffold {
+    Tema {
+        AppScaffold(timeText = { Hora() }) {
             val t = vm.tela
+            val forca = when (t) {
+                is Tela.Inicio -> 1f
+                is Tela.Ouvindo -> 0.6f
+                else -> 0.4f
+            }
+            Fundo(vm.resumo?.divisao() ?: 0.5f, vm.resumo?.negativa == true, forca)
             // Copiando o código ou esperando a resposta: a tela não pode apagar.
             val view = LocalView.current
             SideEffect { view.keepScreenOn = t is Tela.Conectar && t.codigo != null || t is Tela.Pensando || t is Tela.Ouvindo }
@@ -96,6 +99,15 @@ fun MrDinApp(
             }
         }
     }
+}
+
+/** A hora direto sobre o fundo, sem a pastilha escura do sistema. */
+@Composable
+private fun Hora() = TimeText(backgroundColor = Color.Transparent) { hora ->
+    curvedText(
+        hora,
+        style = CurvedTextStyle(fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.SemiBold, fontFamily = Hanken),
+    )
 }
 
 /** Coluna central que rola quando a letra está grande; as margens fogem da borda redonda. */
@@ -161,15 +173,16 @@ private fun PaginaMicrofone(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth().height(lado.dp)) {
-            Column(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth(0.8f).padding(top = (lado * 0.15f).dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                content = topo,
-            )
+            // O texto vem depois para ficar por cima do brilho do botão.
             Microfone(
                 descricao, onClick, brilho, (lado * 0.4f).dp,
                 Modifier.align(Alignment.BottomCenter).padding(bottom = (lado * 0.09f).dp),
+            )
+            Column(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth(0.88f).padding(top = (lado * 0.18f).dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = topo,
             )
         }
         if (extra != null) {
@@ -179,58 +192,45 @@ private fun PaginaMicrofone(
     }
 }
 
-/** O botão da marca: disco em degradê com um brilho roxo que cresce de 0 a 1. */
-@Composable
-private fun Microfone(descricao: String, onClick: () -> Unit, brilho: () -> Float, tamanho: Dp, modifier: Modifier) =
-    IconButton(
-        onClick = onClick,
-        modifier = modifier
-            .size(tamanho)
-            .drawBehind {
-                val b = brilho()
-                val raio = size.minDimension / 2 * (1.35f + 0.3f * b)
-                drawCircle(
-                    Brush.radialGradient(
-                        0.5f to RoxoClaro.copy(alpha = 0.55f + 0.35f * b),
-                        1f to Color.Transparent,
-                        radius = raio,
-                    ),
-                    raio,
-                )
-            }
-            .background(Brush.verticalGradient(listOf(RoxoClaro, Roxo)), CircleShape),
-        colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
-    ) {
-        Icon(painterResource(R.drawable.ic_mic), descricao, Modifier.size(tamanho * 0.48f))
-    }
-
 @Composable
 private fun Inicio(resumo: Resumo?, aguardando: Int, onFalar: () -> Unit, onDigitar: () -> Unit) {
     val respiro = rememberInfiniteTransition(label = "brilho").animateFloat(
         0f, 0.6f, infiniteRepeatable(tween(1_800), RepeatMode.Reverse), label = "brilho",
     )
     PaginaMicrofone("Falar um gasto", onFalar, { respiro.value }, extra = { TextoBotao("Digitar", onDigitar) }) {
-        Total("Cartão", resumo?.cartao)
-        Total("Sobra", resumo?.sobra, if (resumo?.negativa == true) Vermelho else Verde)
-        if (aguardando > 0) Text(
-            "$aguardando na fila",
-            style = MaterialTheme.typography.bodyExtraSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(Modifier.fillMaxWidth()) {
+            Total("Cartão", resumo?.cartao, Modifier.weight(1f))
+            Total("Sobra", resumo?.sobra, Modifier.weight(1f))
+        }
+        if (aguardando > 0) Text("$aguardando na fila", style = MaterialTheme.typography.bodyExtraSmall, color = Nevoa)
     }
 }
 
+/** Um número dentro da sua metade do fundo. Os reais mandam; os centavos acompanham. */
 @Composable
-private fun Total(rotulo: String, valor: String?, cor: Color = Color.White) = Row(
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
+private fun Total(rotulo: String, valor: String?, modifier: Modifier) = Column(
+    modifier.clearAndSetSemantics { contentDescription = "$rotulo: ${valor ?: "carregando"}" },
+    horizontalAlignment = Alignment.CenterHorizontally,
 ) {
+    val numero = valor?.replace("R$", "")?.filterNot(Char::isWhitespace)?.replace("-", "−")
+    val reais = numero?.substringBefore(',')
+    Text(rotulo, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f))
     Text(
-        rotulo,
-        Modifier.alignByBaseline(),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        buildAnnotatedString {
+            append(reais ?: "…")
+            if (numero != null) withStyle(SpanStyle(fontSize = 0.58.em, fontWeight = FontWeight.Medium)) {
+                append("," + numero.substringAfter(','))
+            }
+        },
+        // De mil para cima com sinal, ou de dez mil, encolhe para caber na metade.
+        fontSize = (LocalConfiguration.current.screenWidthDp * if ((reais?.length ?: 0) > 5) 0.083f else 0.104f).sp,
+        fontFamily = Hanken,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.02).em,
+        color = Color.White,
+        maxLines = 1,
+        softWrap = false,
     )
-    Text(valor ?: "…", Modifier.alignByBaseline(), style = MaterialTheme.typography.titleSmall, color = cor, maxLines = 1)
 }
 
 /** O mesmo botão, no mesmo lugar, com o brilho seguindo a voz. Tocar encerra a frase. */
@@ -238,11 +238,12 @@ private fun Total(rotulo: String, valor: String?, cor: Color = Color.White) = Ro
 private fun Ouvindo(parcial: String, volume: () -> Float, onTerminar: () -> Unit) {
     val voz = animateFloatAsState(volume(), label = "voz")
     PaginaMicrofone("Terminar de falar", onTerminar, { voz.value }) {
-        Text("Ouvindo…", style = MaterialTheme.typography.bodySmall, color = Verde)
+        Text("Ouvindo", style = MaterialTheme.typography.bodySmall, color = Nevoa)
         Text(
             parcial.ifEmpty { "Diga o valor, o que foi e como pagou" },
-            style = MaterialTheme.typography.bodySmall,
-            color = if (parcial.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color.White,
+            Modifier.fillMaxWidth(0.92f),
+            style = MaterialTheme.typography.titleSmall,
+            color = if (parcial.isEmpty()) Nevoa else Color.White,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.StartEllipsis,
@@ -250,13 +251,20 @@ private fun Ouvindo(parcial: String, volume: () -> Float, onTerminar: () -> Unit
     }
 }
 
+/** O principal leva o degradê da marca; o secundário é vidro sobre o fundo. */
 @Composable
-private fun Botao(
-    texto: String,
-    cores: ButtonColors = ButtonDefaults.buttonColors(),
-    onClick: () -> Unit,
-) = Button(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp), colors = cores) {
-    Text(texto, Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+private fun Botao(texto: String, secundario: Boolean = false, cor: Color? = null, onClick: () -> Unit) {
+    val fundo = if (cor != null) SolidColor(cor)
+    else if (secundario) SolidColor(Color.White.copy(alpha = 0.16f))
+    else Brush.linearGradient(listOf(Color(0xFF8E3BFF), Roxo, Color(0xFF3D7DFF)))
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).background(fundo, CircleShape),
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White),
+    ) {
+        Text(texto, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 /** Botão só de texto, com altura de toque confortável. */
@@ -274,8 +282,9 @@ private fun Pensando(texto: String) = Pagina {
 private fun Forma(p: Pendente, vm: MrDinViewModel) = Pagina {
     Fraco("“${p.texto}”", 2)
     Text("Como pagou?", style = MaterialTheme.typography.titleMedium)
-    Botao("Crédito") { vm.escolheu(p, "credito") }
-    Botao("Débito/Pix") { vm.escolheu(p, "debito") }
+    // As mesmas cores do fundo: violeta é cartão, azul é o que sai da conta.
+    Botao("Crédito", cor = Violeta) { vm.escolheu(p, "credito") }
+    Botao("Débito/Pix", cor = Color(0xFF0B6BE0)) { vm.escolheu(p, "debito") }
     TextoBotao("Cancelar") { vm.descartar(p) }
 }
 
@@ -283,12 +292,16 @@ private fun Forma(p: Pendente, vm: MrDinViewModel) = Pagina {
 private fun Lancado(t: Tela.Lancado, vm: MrDinViewModel, onFalar: () -> Unit) = Pagina {
     val vibrar = LocalHapticFeedback.current
     LaunchedEffect(t.id) { vibrar.performHapticFeedback(HapticFeedbackType.Confirm) }
-    Text("✓ Lançado", style = MaterialTheme.typography.labelMedium, color = Verde)
-    for (i in t.itens) {
-        Text(i.nome, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2)
-        Text("${i.valor} · ${i.onde}", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    Text("Lançado", style = MaterialTheme.typography.labelMedium, color = Ok)
+    if (t.itens.size == 1) t.itens.first().let {
+        Text(it.valor, fontFamily = Hanken, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.02).em, maxLines = 1)
+        Text(it.nome, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, maxLines = 2)
+        Fraco("em ${it.onde}")
+    } else for (i in t.itens) {
+        Text("${i.nome} ${i.valor}", style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        Fraco("em ${i.onde}")
     }
-    Botao("Desfazer", ButtonDefaults.filledTonalButtonColors()) { vm.desfazer(t.id) }
+    Botao("Desfazer", secundario = true) { vm.desfazer(t.id) }
     Botao("Lançar outro", onClick = onFalar)
 }
 
@@ -297,6 +310,6 @@ private fun Aviso(t: Tela.Aviso, ok: () -> Unit, onFalar: () -> Unit, onDigitar:
     t.frase?.let { Fraco("“$it”", 2) }
     Text(t.texto, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     Botao("Falar", onClick = onFalar)
-    if (t.digitar) Botao("Digitar", ButtonDefaults.filledTonalButtonColors(), onDigitar)
+    if (t.digitar) Botao("Digitar", secundario = true, onClick = onDigitar)
     TextoBotao("Voltar", ok)
 }

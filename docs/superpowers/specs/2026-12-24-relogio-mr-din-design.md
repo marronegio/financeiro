@@ -4,7 +4,7 @@
 
 ## O que faz
 - Toca no atalho (tile) ou abre o app, fala, e vê o que foi lançado, com **Desfazer**.
-- Tela inicial: total da fatura do cartão e sobra disponível (os do Resumo do app), pequenos, e o microfone grande embaixo.
+- Tela inicial: o fundo é o logo em luz. A metade violeta traz a fatura do cartão, a azul a sobra disponível (vermelha se negativa), e o corte entre elas anda conforme a proporção. Microfone grande embaixo.
 - Compra sem forma de pagamento: o relógio mostra **Crédito** e **Débito/Pix**. Nada é lançado antes da resposta.
 - Conexão única: o relógio mostra um código de 6 dígitos, digitado em DinPrev → Configurações → Relógio. Lá também se desconecta.
 - Sem internet: a frase fica guardada e vai sozinha depois. Reenviar nunca duplica.
