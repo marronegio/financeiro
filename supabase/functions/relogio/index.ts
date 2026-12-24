@@ -3,6 +3,7 @@
 // Ações do relógio (header `x-relogio: <segredo>`):
 //   parear    { nome }             → { codigo, expiraEm }
 //   situacao                       → { conectado }
+//   resumo                         → { cartao, sobra, negativa }
 //   falar     { id, texto, forma } → { tipo: 'lancado' | 'forma' | 'mensagem', ... }
 //   desfazer  { id }               → { tipo: 'desfeito' | 'mensagem', ... }
 // Ações da tela de Configurações (JWT do usuário):
@@ -15,7 +16,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { consumeAiCreditFor } from '../_shared/aiCredits.ts'
 import { REGRAS_ONDE_LANCAR, tools } from '../_shared/mrDin.ts'
 import {
-  aplicar, desfazer, FERRAMENTAS_RELOGIO, hojeBrasilia, interpretar, mensagens,
+  aplicar, desfazer, FERRAMENTAS_RELOGIO, hojeBrasilia, interpretar, mensagens, resumir,
 } from './logica.js'
 
 const cors = {
@@ -206,6 +207,10 @@ Deno.serve(async (req) => {
 
     ok(await admin.from('relogio_dispositivos')
       .update({ usado_em: new Date().toISOString() }).eq('id', disp.id))
+    if (acao === 'resumo') {
+      const perfil = await lerPerfil(disp)
+      return perfil ? json(resumir(perfil, hojeBrasilia())) : erro(404, 'sem_perfil', 'Sem dados ainda.')
+    }
     if (acao === 'falar') return await falar(disp, body)
     if (acao === 'desfazer') return await desfazerLancamento(disp, body.id)
     return erro(400, 'acao_invalida', 'Pedido inválido.')

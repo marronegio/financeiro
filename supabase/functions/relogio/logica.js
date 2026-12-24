@@ -3,7 +3,7 @@
 import { applyAiAction } from '../../../src/lib/aiActions.js';
 import { applyRollover } from '../../../src/history.js';
 import { migrateProfile, getCardCategories } from '../../../src/state.js';
-import { BRL, toNumber } from '../../../src/money.js';
+import { BRL, compute, toNumber } from '../../../src/money.js';
 
 // ferramenta → lista do estado e como dizer isso na telinha.
 const DESTINOS = {
@@ -133,6 +133,13 @@ export function aplicar(perfil, acoes, hoje) {
     linhas.push({ nome: item.nome || onde, valor: BRL(toNumber(item.valor ?? item.total)), onde });
   }
   return { patch: diferenca(antes, data), itens, resposta: { tipo: 'lancado', itens: linhas } };
+}
+
+// Os dois números da tela inicial do relógio, pela mesma conta do Resumo do app.
+// O mês vencido entra fechado, como o app mostraria, mas nada é gravado aqui.
+export function resumir(perfil, hoje) {
+  const c = compute(applyRollover(migrateProfile(perfil).data, hoje));
+  return { cartao: BRL(c.faturaCartao), sobra: BRL(c.sobra), negativa: c.sobra < 0 };
 }
 
 const canonico = (o) => JSON.stringify(Object.entries(o || {}).sort(([a], [b]) => (a < b ? -1 : 1)));

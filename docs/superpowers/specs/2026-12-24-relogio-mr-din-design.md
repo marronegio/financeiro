@@ -4,6 +4,7 @@
 
 ## O que faz
 - Toca no atalho (tile) ou abre o app, fala, e vê o que foi lançado, com **Desfazer**.
+- Tela inicial: total da fatura do cartão e sobra disponível (os do Resumo do app), pequenos, e o microfone grande embaixo.
 - Compra sem forma de pagamento: o relógio mostra **Crédito** e **Débito/Pix**. Nada é lançado antes da resposta.
 - Conexão única: o relógio mostra um código de 6 dígitos, digitado em DinPrev → Configurações → Relógio. Lá também se desconecta.
 - Sem internet: a frase fica guardada e vai sozinha depois. Reenviar nunca duplica.
@@ -18,7 +19,7 @@ Gráficos, histórico, edição, Gemini (fase seguinte), notificações no reló
 3. Capacitor no relógio: Wear OS não tem WebView para apps.
 
 ## Decisões
-- O relógio não recebe a sessão da conta, e sim um segredo próprio que só lança e desfaz. O banco guarda só o hash.
+- O relógio não recebe a sessão da conta, e sim um segredo próprio que só lança, desfaz e lê os dois totais da tela inicial. O banco guarda só o hash.
 - O servidor importa `applyAiAction` e `applyRollover` de `src/`: uma regra só. O fechamento automático roda antes do lançamento, na data de Brasília.
 - Gravação e registro do lançamento na mesma transação, conferindo o `rev` do perfil, como o `patch_profile`.
 - O perfil (Duo) é o que estava ativo ao conectar.

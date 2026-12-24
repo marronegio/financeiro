@@ -7,6 +7,9 @@ import java.net.URL
 
 data class Linha(val nome: String, val valor: String, val onde: String)
 
+/** Os totais da tela inicial, já escritos em reais. */
+data class Resumo(val cartao: String, val sobra: String, val negativa: Boolean)
+
 /** O que o servidor respondeu a um pedido. Falha de rede não entra aqui: é IOException. */
 sealed interface Resposta {
     data class Lancado(val itens: List<Linha>) : Resposta
@@ -24,6 +27,11 @@ class Api(private val segredo: String) {
         pedir("parear", "nome" to nome).second.optString("codigo").ifEmpty { null }
 
     fun conectado(): Boolean = pedir("situacao").second.optBoolean("conectado")
+
+    /** null = o servidor não tem o que mostrar agora. */
+    fun resumo(): Resumo? = pedir("resumo").second.let {
+        if (it.has("cartao")) Resumo(it.getString("cartao"), it.getString("sobra"), it.optBoolean("negativa")) else null
+    }
 
     fun falar(id: String, texto: String, forma: String?): Resposta =
         ler(pedir("falar", "id" to id, "texto" to texto, "forma" to forma))

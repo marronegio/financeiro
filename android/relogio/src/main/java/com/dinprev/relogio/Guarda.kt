@@ -33,6 +33,16 @@ class Guarda(context: Context) {
         get() = prefs.getBoolean("conectado", false)
         set(v) = prefs.edit { putBoolean("conectado", v) }
 
+    /** Os últimos totais vistos: aparecem na hora, enquanto os novos chegam. */
+    var resumo: Resumo?
+        get() = prefs.getString("resumo", null)?.let(::JSONObject)
+            ?.let { Resumo(it.getString("cartao"), it.getString("sobra"), it.getBoolean("negativa")) }
+        set(r) = prefs.edit {
+            putString("resumo", r?.let {
+                JSONObject().put("cartao", it.cartao).put("sobra", it.sobra).put("negativa", it.negativa).toString()
+            })
+        }
+
     fun fila(): List<Pendente> = synchronized(trava) {
         val a = JSONArray(prefs.getString("fila", "[]"))
         List(a.length()) {

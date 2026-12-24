@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aplicar, desfazer, disseForma, hojeBrasilia, interpretar, mensagens } from './logica.js';
+import { aplicar, desfazer, disseForma, hojeBrasilia, interpretar, mensagens, resumir } from './logica.js';
 import { createDefaultState } from '../../../src/state.js';
 
 const msg = (...calls) => ({
@@ -77,6 +77,28 @@ describe('aplicar e desfazer', () => {
   it('não desfaz o que já foi editado', () => {
     const r = aplicar(perfil(), acoes, hoje);
     expect(desfazer(perfil({ debito: [{ nome: 'Mercado', valor: '50,00', cat: '' }] }), r.itens)).toBe(null);
+  });
+});
+
+describe('resumir', () => {
+  const dados = {
+    salario: '1.000,00',
+    cartao: [{ nome: 'Mercado', valor: '300,00', cat: '' }],
+    assinaturas: [{ nome: 'Netflix', valor: '40,00' }],
+    debito: [{ nome: 'Pão', valor: '10,00', cat: '' }],
+  };
+  it('mostra a fatura e a sobra do Resumo do app', () => {
+    const r = resumir(perfil(dados), hoje);
+    expect(r.cartao).toMatch(/340,00/);
+    expect(r.sobra).toMatch(/650,00/);
+    expect(r.negativa).toBe(false);
+  });
+  it('avisa quando a sobra está negativa', () => {
+    expect(resumir(perfil({ ...dados, salario: '100,00' }), hoje).negativa).toBe(true);
+  });
+  it('mês vencido aparece já fechado', () => {
+    const p = perfil({ ...dados, fechamentoDia: '20', fechamentoAuto: true, ultimoFechamento: '2026-11' });
+    expect(resumir(p, hoje).cartao).toMatch(/ 40,00|\u00a040,00/);
   });
 });
 

@@ -24,7 +24,7 @@ sealed interface Tela {
     data class Pensando(val texto: String) : Tela
     data class Forma(val pendente: Pendente) : Tela
     data class Lancado(val id: String, val itens: List<Linha>) : Tela
-    data class Aviso(val texto: String, val frase: String? = null) : Tela
+    data class Aviso(val texto: String, val frase: String? = null, val digitar: Boolean = false) : Tela
 }
 
 class MrDinViewModel(app: Application) : AndroidViewModel(app) {
@@ -35,6 +35,10 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
     var tela by mutableStateOf<Tela>(if (guarda.conectado) Tela.Inicio() else Tela.Conectar(null))
         private set
 
+    var resumo by mutableStateOf(guarda.resumo)
+        private set
+    private var atualizando: Job? = null
+
     /** Altura da voz agora (0 a 1), para o botão reagir. */
     var volume by mutableFloatStateOf(0f)
 
@@ -44,7 +48,10 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
     fun retomar() {
         if (!guarda.conectado) return parear()
         if (guarda.fila().any { !it.esperaPessoa } && tela !is Tela.Pensando) EnvioWorker.agendar(getApplication())
-        if (tela is Tela.Inicio) inicio()
+        if (tela is Tela.Inicio) {
+            inicio()
+            atualizarResumo()
+        }
     }
 
     /** Volta ao começo, mostrando antes o que ficou esperando uma resposta. */
@@ -52,6 +59,8 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
         if (!guarda.conectado) return parear()
         val fila = guarda.fila()
         val p = fila.firstOrNull { it.esperaPessoa }
+        // Voltou de outra tela, ou a fila andou: os totais podem ter mudado.
+        if (tela != Tela.Inicio(fila.size)) atualizarResumo()
         tela = when {
             p == null -> Tela.Inicio(fila.size)
             p.pedeForma -> Tela.Forma(p)
@@ -62,8 +71,22 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun atualizarResumo() {
+        atualizando?.cancel()
+        atualizando = viewModelScope.launch {
+            // Sem rede, ficam os últimos.
+            val novo = runCatching { io { api.resumo() } }.getOrNull() ?: return@launch
+            resumo = novo
+            guarda.resumo = novo
+        }
+    }
+
     fun parear() {
         if (pareando?.isActive == true) return
+        // Pode conectar em outra conta: os totais desta não podem aparecer lá.
+        atualizando?.cancel()
+        resumo = null
+        guarda.resumo = null
         tela = Tela.Conectar(null)
         pareando = viewModelScope.launch {
             try {
@@ -96,7 +119,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun avisar(texto: String) {
-        tela = Tela.Aviso(texto)
+        tela = Tela.Aviso(texto, digitar = true)
     }
 
     fun falou(texto: String?) {
