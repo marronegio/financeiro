@@ -46,10 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.CurvedTextStyle
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import androidx.wear.compose.foundation.pager.HorizontalPager
+import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.HorizontalPagerScaffold
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TextButton
@@ -73,16 +77,31 @@ fun MrDinApp(
                 is Tela.Ouvindo -> 0.6f
                 else -> 0.4f
             }
-            Fundo(vm.resumo?.divisao() ?: 0.5f, vm.resumo?.negativa == true, forca)
+            val naLista = t is Tela.Excluir || t is Tela.Inicio && vm.pagina > 0
+            Fundo(vm.resumo?.divisao() ?: 0.5f, vm.resumo?.negativa == true, if (naLista) 0.6f else forca, naLista)
+            // Aqui fora para a lista voltar no mesmo ponto depois de excluir.
+            val compras = rememberScalingLazyListState(initialCenterItemIndex = 0)
+            val parcelas = rememberScalingLazyListState(initialCenterItemIndex = 0)
             // Copiando o código ou esperando a resposta: a tela não pode apagar.
             val view = LocalView.current
             SideEffect { view.keepScreenOn = t is Tela.Conectar && t.codigo != null || t is Tela.Pensando || t is Tela.Ouvindo }
-            BackHandler(enabled = t is Tela.Lancado || t is Tela.Aviso) { vm.inicio() }
+            BackHandler(enabled = t is Tela.Lancado || t is Tela.Aviso || t is Tela.Excluir) { vm.inicio() }
             BackHandler(enabled = t is Tela.Ouvindo, onBack = onCancelar)
             when (t) {
                 is Tela.Conectar -> Conectar(t, vm::parear)
                 is Tela.Inicio -> {
-                    Inicio(vm.resumo, t.aguardando, onFalar, onDigitar)
+                    val paginas = rememberPagerState(vm.pagina) { 3 }
+                    LaunchedEffect(paginas.currentPage) { vm.pagina = paginas.currentPage }
+                    // As bolinhas ficam sempre à vista: são o único sinal de que há mais ao lado.
+                    HorizontalPagerScaffold(paginas, pageIndicatorAnimationSpec = null) {
+                        HorizontalPager(paginas) {
+                            when (it) {
+                                0 -> Inicio(vm.resumo, t.aguardando, onFalar, onDigitar)
+                                1 -> Compras(vm.resumo, vm.semRede, compras, vm::querExcluir)
+                                else -> Parcelas(vm.resumo, vm.semRede, parcelas)
+                            }
+                        }
+                    }
                     // A fila esvazia por fora (EnvioWorker): acompanha enquanto houver algo.
                     if (t.aguardando > 0) LaunchedEffect(Unit) {
                         while (true) {
@@ -95,6 +114,7 @@ fun MrDinApp(
                 is Tela.Pensando -> Pensando(t.texto)
                 is Tela.Forma -> Forma(t.pendente, vm)
                 is Tela.Lancado -> Lancado(t, vm, onFalar)
+                is Tela.Excluir -> Excluir(t, vm)
                 is Tela.Aviso -> Aviso(t, vm::inicio, onFalar, onDigitar)
             }
         }
@@ -303,6 +323,15 @@ private fun Lancado(t: Tela.Lancado, vm: MrDinViewModel, onFalar: () -> Unit) = 
     }
     Botao("Desfazer", secundario = true) { vm.desfazer(t.id) }
     Botao("Lançar outro", onClick = onFalar)
+}
+
+@Composable
+private fun Excluir(t: Tela.Excluir, vm: MrDinViewModel) = Pagina {
+    Text(if (t.falhou) "Sem conexão" else "Excluir gasto?", style = MaterialTheme.typography.titleSmall)
+    Text(t.compra.valor, fontFamily = Hanken, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.02).em, maxLines = 1)
+    Fraco(t.compra.nome, 2)
+    Botao(if (t.falhou) "Tentar de novo" else "Excluir", cor = Alerta) { vm.excluir(t) }
+    TextoBotao("Cancelar", vm::inicio)
 }
 
 @Composable

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aplicar, desfazer, disseForma, hojeBrasilia, interpretar, mensagens, resumir } from './logica.js';
+import { aplicar, desfazer, disseForma, excluirCompra, hojeBrasilia, interpretar, mensagens, resumir } from './logica.js';
 import { createDefaultState } from '../../../src/state.js';
 
 const msg = (...calls) => ({
@@ -99,6 +99,38 @@ describe('resumir', () => {
   it('mês vencido aparece já fechado', () => {
     const p = perfil({ ...dados, fechamentoDia: '20', fechamentoAuto: true, ultimoFechamento: '2026-11' });
     expect(resumir(p, hoje).cartao).toMatch(/ 40,00|\u00a040,00/);
+  });
+});
+
+describe('telas ao lado', () => {
+  const uber = { nome: 'Uber', valor: '20,00', cat: 'transporte' };
+  const vazia = { nome: '', valor: '', cat: '' };
+  const parc = (nome, pagas) => ({ nome, total: '1.200,00', parcelas: '12', pagas });
+
+  it('lista compras da mais nova para a mais antiga, sem a linha vazia', () => {
+    const r = resumir(perfil({ cartao: [uber, { nome: 'Pão', valor: '5,00', cat: '' }, vazia] }), hoje);
+    expect(r.compras.map((c) => c.nome)).toEqual(['Pão', 'Uber']);
+    expect(r.compras[1].valor).toMatch(/20,00/);
+    expect(r.compras[1].item).toEqual(uber);
+    expect(r.totalCompras).toMatch(/25,00/);
+  });
+  it('lista só parcelas em aberto, com o valor do mês e a parcela atual', () => {
+    const r = resumir(perfil({ parcelamentos: [parc('Sofá', '4'), parc('TV', '12')] }), hoje);
+    expect(r.parcelas).toHaveLength(1);
+    expect(r.parcelas[0]).toMatchObject({ nome: 'Sofá', parcela: '5 de 12' });
+    expect(r.parcelas[0].valor).toMatch(/100,00/);
+  });
+  it('exclui uma só entre duas iguais, com chaves em outra ordem', () => {
+    const r = excluirCompra(perfil({ cartao: [uber, uber] }), { cat: 'transporte', valor: '20,00', nome: 'Uber' }, hoje);
+    expect(r.patch).toEqual({ cartao: [uber] });
+  });
+  it('a última excluída deixa a linha em branco que o app espera', () => {
+    expect(excluirCompra(perfil({ cartao: [uber] }), uber, hoje).patch).toEqual({ cartao: [vazia] });
+  });
+  it('não exclui o que mudou no celular, nem pedido sem item', () => {
+    const p = perfil({ cartao: [{ ...uber, valor: '25,00' }] });
+    expect(excluirCompra(p, uber, hoje)).toBe(null);
+    expect(excluirCompra(p, undefined, hoje)).toBe(null);
   });
 });
 

@@ -3,7 +3,7 @@
 import { applyAiAction } from '../../../src/lib/aiActions.js';
 import { applyRollover } from '../../../src/history.js';
 import { migrateProfile, getCardCategories } from '../../../src/state.js';
-import { BRL, compute, toNumber } from '../../../src/money.js';
+import { BRL, compute, computeParcela, toNumber } from '../../../src/money.js';
 
 // ferramenta → lista do estado e como dizer isso na telinha.
 const DESTINOS = {
@@ -135,11 +135,30 @@ export function aplicar(perfil, acoes, hoje) {
   return { patch: diferenca(antes, data), itens, resposta: { tipo: 'lancado', itens: linhas } };
 }
 
-// Os dois números da tela inicial do relógio, pela mesma conta do Resumo do app.
+// O que o relógio mostra: os dois números da tela inicial, pela mesma conta do
+// Resumo do app, e as listas das telas ao lado, da mais nova para a mais antiga.
 // O mês vencido entra fechado, como o app mostraria, mas nada é gravado aqui.
 export function resumir(perfil, hoje) {
-  const c = compute(applyRollover(migrateProfile(perfil).data, hoje));
-  return { cartao: BRL(c.faturaCartao), sobra: BRL(c.sobra), negativa: c.sobra < 0 };
+  const data = applyRollover(migrateProfile(perfil).data, hoje);
+  const c = compute(data);
+  const nome = (it) => String(it.nome || '').trim() || 'Sem nome';
+  return {
+    cartao: BRL(c.faturaCartao),
+    sobra: BRL(c.sobra),
+    negativa: c.sobra < 0,
+    totalCompras: BRL(c.totCartao),
+    // `item` volta igual no pedido de exclusão: as linhas do app não têm id.
+    compras: data.cartao
+      .filter((it) => toNumber(it.valor) > 0 || String(it.nome || '').trim())
+      .map((it) => ({ nome: nome(it), valor: BRL(toNumber(it.valor)), item: it }))
+      .reverse(),
+    totalParcelas: BRL(c.parcelaMensal),
+    parcelas: data.parcelamentos
+      .map((it) => ({ it, p: computeParcela(it) }))
+      .filter(({ p }) => p.parc > 0 && !p.done)
+      .map(({ it, p }) => ({ nome: nome(it), valor: BRL(p.mensal), parcela: `${p.pagas + 1} de ${p.parc}` }))
+      .reverse(),
+  };
 }
 
 const canonico = (o) => JSON.stringify(Object.entries(o || {}).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -156,6 +175,19 @@ export function desfazer(perfil, itens) {
     data = { ...data, [lista]: atual.filter((_, j) => j !== i) };
   }
   return diferenca(antes, data);
+}
+
+// Tira uma compra do crédito à vista. null = ela não está mais lá do jeito que o
+// relógio mostrou. Duas compras idênticas são intercambiáveis: sai só uma.
+export function excluirCompra(perfil, item, hoje) {
+  const antes = migrateProfile(perfil).data;
+  const data = applyRollover(antes, hoje);
+  const i = data.cartao.map(canonico).lastIndexOf(canonico(item));
+  if (i < 0) return null;
+  const resto = data.cartao.filter((_, j) => j !== i);
+  const cartao = resto.length ? resto : [{ nome: '', valor: '', cat: '' }];
+  // Sem `itens`: a exclusão não entra no "desfazer" dos lançamentos.
+  return { patch: diferenca(antes, { ...data, cartao }), itens: [], resposta: { tipo: 'excluido', item } };
 }
 
 // "Hoje" em Brasília como Date local: o servidor roda em UTC e, à noite, já

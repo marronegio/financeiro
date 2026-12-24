@@ -7,14 +7,46 @@ import java.net.URL
 
 data class Linha(val nome: String, val valor: String, val onde: String)
 
-/** Os totais da tela inicial, já escritos em reais. */
-data class Resumo(val cartao: String, val sobra: String, val negativa: Boolean)
+/** Uma compra do crédito à vista. [item] é a linha do app, que volta igual para excluir. */
+data class Compra(val nome: String, val valor: String, val item: String)
+
+data class Parcela(val nome: String, val valor: String, val parcela: String)
+
+/** O que as telas mostram, já escrito em reais. Listas null = guardado por uma versão antiga. */
+data class Resumo(
+    val cartao: String,
+    val sobra: String,
+    val negativa: Boolean,
+    val totalCompras: String?,
+    val compras: List<Compra>?,
+    val totalParcelas: String?,
+    val parcelas: List<Parcela>?,
+    /** A resposta como veio, para guardar no relógio. */
+    val bruto: String,
+) {
+    companion object {
+        fun ler(texto: String): Resumo {
+            val o = JSONObject(texto)
+            fun <T> lista(nome: String, f: (JSONObject) -> T) =
+                o.optJSONArray(nome)?.let { a -> List(a.length()) { f(a.getJSONObject(it)) } }
+            return Resumo(
+                o.getString("cartao"), o.getString("sobra"), o.optBoolean("negativa"),
+                o.optString("totalCompras").ifEmpty { null },
+                lista("compras") { Compra(it.getString("nome"), it.getString("valor"), it.getJSONObject("item").toString()) },
+                o.optString("totalParcelas").ifEmpty { null },
+                lista("parcelas") { Parcela(it.getString("nome"), it.getString("valor"), it.getString("parcela")) },
+                texto,
+            )
+        }
+    }
+}
 
 /** O que o servidor respondeu a um pedido. Falha de rede não entra aqui: é IOException. */
 sealed interface Resposta {
     data class Lancado(val itens: List<Linha>) : Resposta
     data object PedeForma : Resposta
     data object Desfeito : Resposta
+    data object Excluido : Resposta
     data class Mensagem(val texto: String) : Resposta
     data object Desconectado : Resposta
 }
@@ -30,13 +62,16 @@ class Api(private val segredo: String) {
 
     /** null = o servidor não tem o que mostrar agora. */
     fun resumo(): Resumo? = pedir("resumo").second.let {
-        if (it.has("cartao")) Resumo(it.getString("cartao"), it.getString("sobra"), it.optBoolean("negativa")) else null
+        if (it.has("cartao")) Resumo.ler(it.toString()) else null
     }
 
     fun falar(id: String, texto: String, forma: String?): Resposta =
         ler(pedir("falar", "id" to id, "texto" to texto, "forma" to forma))
 
     fun desfazer(id: String): Resposta = ler(pedir("desfazer", "id" to id))
+
+    /** Repetir com o mesmo [id] é seguro: o servidor exclui uma vez só. */
+    fun excluir(id: String, c: Compra): Resposta = ler(pedir("excluir", "id" to id, "item" to JSONObject(c.item)))
 
     private fun ler(r: Pair<Int, JSONObject>): Resposta {
         val (status, corpo) = r
@@ -51,6 +86,7 @@ class Api(private val segredo: String) {
             }
             "forma" -> Resposta.PedeForma
             "desfeito" -> Resposta.Desfeito
+            "excluido" -> Resposta.Excluido
             else -> Resposta.Mensagem(
                 corpo.optString("texto").ifEmpty { corpo.optString("message") }
                     .ifEmpty { "Algo deu errado. Tente de novo." }
@@ -58,7 +94,7 @@ class Api(private val segredo: String) {
         }
     }
 
-    private fun pedir(acao: String, vararg campos: Pair<String, String?>): Pair<Int, JSONObject> {
+    private fun pedir(acao: String, vararg campos: Pair<String, Any?>): Pair<Int, JSONObject> {
         val corpo = JSONObject().put("acao", acao)
         for ((k, v) in campos) if (v != null) corpo.put(k, v)
         val c = URL(BuildConfig.FUNCAO_URL).openConnection() as HttpURLConnection

@@ -43,20 +43,22 @@ fun Resumo.divisao(): Float {
  * O fundo é o logo virado paisagem: a luz violeta é o cartão, a azul é a sobra, e
  * o corte na diagonal entre elas anda conforme a proporção dos dois.
  * [forca] 1 na tela inicial; menor nas outras, para o texto mandar.
+ * [soCartao] nas listas, que são do cartão: o violeta toma a tela inteira.
  */
 @Composable
-fun Fundo(divisao: Float, negativa: Boolean, forca: Float) {
+fun Fundo(divisao: Float, negativa: Boolean, forca: Float, soCartao: Boolean) {
     // Abre no meio e desliza até o lugar: é o único movimento de entrada.
     var alvo by remember { mutableStateOf(0.5f) }
     LaunchedEffect(divisao) { alvo = divisao }
     val d by animateFloatAsState(alvo, tween(900, easing = FastOutSlowInEasing), label = "divisao")
     val f by animateFloatAsState(forca, tween(450), label = "forca")
+    val aberto by animateFloatAsState(if (soCartao) 1f else 0f, tween(450, easing = FastOutSlowInEasing), label = "aberto")
     val direita by animateColorAsState(if (negativa) Alerta else Azul, tween(450), label = "direita")
 
     Canvas(Modifier.fillMaxSize()) {
         drawRect(Noite)
         // O corte anda só um pouco para cada lado: os números precisam caber.
-        val topo = size.width * (0.555f + 0.08f * (d - 0.5f))
+        val topo = size.width * (0.555f + 0.08f * (d - 0.5f) + 0.7f * aberto)
         val base = topo - size.width * 0.2f
         // Nasce fechado, atrás da hora, e abre na direção do microfone.
         val fresta = size.width * 0.001f

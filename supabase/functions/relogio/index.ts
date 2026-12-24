@@ -3,7 +3,8 @@
 // Ações do relógio (header `x-relogio: <segredo>`):
 //   parear    { nome }             → { codigo, expiraEm }
 //   situacao                       → { conectado }
-//   resumo                         → { cartao, sobra, negativa }
+//   resumo                         → totais, compras do crédito à vista e parcelas
+//   excluir   { id, item }         → { tipo: 'excluido' | 'mensagem', ... }
 //   falar     { id, texto, forma } → { tipo: 'lancado' | 'forma' | 'mensagem', ... }
 //   desfazer  { id }               → { tipo: 'desfeito' | 'mensagem', ... }
 // Ações da tela de Configurações (JWT do usuário):
@@ -16,7 +17,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { consumeAiCreditFor } from '../_shared/aiCredits.ts'
 import { REGRAS_ONDE_LANCAR, tools } from '../_shared/mrDin.ts'
 import {
-  aplicar, desfazer, FERRAMENTAS_RELOGIO, hojeBrasilia, interpretar, mensagens, resumir,
+  aplicar, desfazer, excluirCompra, FERRAMENTAS_RELOGIO, hojeBrasilia, interpretar, mensagens, resumir,
 } from './logica.js'
 
 const cors = {
@@ -159,6 +160,19 @@ async function desfazerLancamento(disp: any, id: string) {
   return r ? json({ tipo: 'desfeito' }) : mensagem('Esse lançamento já mudou. Ajuste no celular.')
 }
 
+// O `id` é do pedido: reenviar encontra o registro e não exclui outra compra igual.
+// deno-lint-ignore no-explicit-any
+async function excluir(disp: any, body: any) {
+  if (!UUID.test(body.id || '')) return erro(400, 'id_invalido', 'Pedido inválido.')
+  const feito = ok(await admin.from('relogio_lancamentos').select('resposta')
+    .eq('dispositivo_id', disp.id).eq('id', body.id).maybeSingle())
+  if (feito) return json(feito.resposta)
+  const r = await gravar(disp, body.id, await lerPerfil(disp),
+    // deno-lint-ignore no-explicit-any
+    (p: any) => excluirCompra(p, body.item, hojeBrasilia()))
+  return r ? json(r.resposta) : mensagem('Esse gasto já mudou no celular. Atualizei a lista.')
+}
+
 // deno-lint-ignore no-explicit-any
 async function doUsuario(req: Request, acao: string, body: any) {
   const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
@@ -212,6 +226,7 @@ Deno.serve(async (req) => {
       return perfil ? json(resumir(perfil, hojeBrasilia())) : erro(404, 'sem_perfil', 'Sem dados ainda.')
     }
     if (acao === 'falar') return await falar(disp, body)
+    if (acao === 'excluir') return await excluir(disp, body)
     if (acao === 'desfazer') return await desfazerLancamento(disp, body.id)
     return erro(400, 'acao_invalida', 'Pedido inválido.')
   } catch (err) {

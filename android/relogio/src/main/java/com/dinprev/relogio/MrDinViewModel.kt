@@ -5,10 +5,12 @@ import android.net.ConnectivityManager
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -24,6 +26,8 @@ sealed interface Tela {
     data class Pensando(val texto: String) : Tela
     data class Forma(val pendente: Pendente) : Tela
     data class Lancado(val id: String, val itens: List<Linha>) : Tela
+    /** [id] é do pedido e não muda ao tentar de novo. */
+    data class Excluir(val compra: Compra, val id: String, val falhou: Boolean = false) : Tela
     data class Aviso(val texto: String, val frase: String? = null, val digitar: Boolean = false) : Tela
 }
 
@@ -38,6 +42,13 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
     var resumo by mutableStateOf(guarda.resumo)
         private set
     private var atualizando: Job? = null
+
+    /** A última atualização não chegou: o que está na tela pode ser antigo. */
+    var semRede by mutableStateOf(false)
+        private set
+
+    /** Página aberta no começo: 0 microfone, 1 crédito à vista, 2 parcelas. */
+    var pagina by mutableIntStateOf(0)
 
     /** Altura da voz agora (0 a 1), para o botão reagir. */
     var volume by mutableFloatStateOf(0f)
@@ -75,7 +86,14 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
         atualizando?.cancel()
         atualizando = viewModelScope.launch {
             // Sem rede, ficam os últimos.
-            val novo = runCatching { io { api.resumo() } }.getOrNull() ?: return@launch
+            val novo = try {
+                io { api.resumo() }.also { semRede = false }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                semRede = true
+                null
+            } ?: return@launch
             resumo = novo
             guarda.resumo = novo
         }
@@ -111,6 +129,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ouvindo(parcial: String) {
         if (parcial.isEmpty()) volume = 0f
+        pagina = 0
         tela = Tela.Ouvindo(parcial)
     }
 
@@ -160,7 +179,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
                         guarda.tirar(p.id)
                         tela = Tela.Aviso(r.texto, p.texto)
                     }
-                    is Resposta.Desfeito -> inicio()
+                    is Resposta.Desfeito, is Resposta.Excluido -> inicio()
                 }
             } catch (_: IOException) {
                 EnvioWorker.agendar(getApplication())
@@ -180,6 +199,36 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (_: IOException) {
                 Tela.Aviso("Sem conexão. Desfaça pelo celular.")
+            }
+        }
+    }
+
+    fun querExcluir(c: Compra) {
+        tela = Tela.Excluir(c, UUID.randomUUID().toString())
+    }
+
+    fun excluir(t: Tela.Excluir) {
+        tela = Tela.Pensando("Excluindo…")
+        // Uma lista pedida antes da exclusão não pode chegar depois e trazer o gasto de volta.
+        atualizando?.cancel()
+        viewModelScope.launch {
+            try {
+                if (!temRede()) throw IOException("sem rede")
+                when (val r = io { api.excluir(t.id, t.compra) }) {
+                    is Resposta.Excluido -> {
+                        // Some na hora; os totais chegam logo atrás.
+                        resumo = resumo?.let { it.copy(compras = it.compras?.minus(t.compra), totalCompras = null) }
+                        inicio()
+                    }
+                    is Resposta.Desconectado -> {
+                        guarda.conectado = false
+                        parear()
+                    }
+                    is Resposta.Mensagem -> tela = Tela.Aviso(r.texto)
+                    else -> inicio()
+                }
+            } catch (_: IOException) {
+                tela = t.copy(falhou = true)
             }
         }
     }
