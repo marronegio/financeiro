@@ -2,39 +2,31 @@ package com.dinprev.relogio
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.IconButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
@@ -44,9 +36,7 @@ import androidx.wear.compose.material3.Text
 fun Compras(resumo: Resumo?, semRede: Boolean, estado: ScalingLazyListState, onExcluir: (Compra) -> Unit) =
     Lista("Crédito à vista", resumo?.totalCompras, resumo?.compras, "Nenhum gasto neste mês.", semRede, estado) {
         Item(it.nome, it.valor) {
-            IconButton(onClick = { onExcluir(it) }, modifier = Modifier.size(48.dp)) {
-                Icon(painterResource(R.drawable.ic_lixeira), "Excluir ${it.nome}", Modifier.size(22.dp), tint = Color.White)
-            }
+            BotaoExcluir("Excluir ${it.nome}") { onExcluir(it) }
         }
     }
 
@@ -54,7 +44,7 @@ fun Compras(resumo: Resumo?, semRede: Boolean, estado: ScalingLazyListState, onE
 @Composable
 fun Parcelas(resumo: Resumo?, semRede: Boolean, estado: ScalingLazyListState) =
     Lista("Parcelas do mês", resumo?.totalParcelas, resumo?.parcelas, "Nenhuma parcela em aberto.", semRede, estado) {
-        Item(it.nome, it.valor, it.parcela)
+        Item(it.nome, it.valor, it.parcela, it.pago)
     }
 
 /** [itens] null = ainda não chegou nenhuma lista neste relógio. */
@@ -70,7 +60,7 @@ private fun <T> Lista(
 ) = ScreenScaffold(scrollState = estado) {
     val lado = LocalConfiguration.current.screenWidthDp
     ScalingLazyColumn(
-        Modifier.fillMaxSize().bordasSuaves(),
+        Modifier.fillMaxSize().bordasSuaves(baixo = true),
         state = estado,
         autoCentering = null,
         contentPadding = PaddingValues(
@@ -81,11 +71,8 @@ private fun <T> Lista(
     ) {
         item {
             Column(Modifier.padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(titulo, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.86f))
-                if (total != null) Text(
-                    total, fontFamily = Hanken, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.02).em, color = Color.White, maxLines = 1,
-                )
+                Titulo(titulo, Modifier.widthIn(max = (lado * 0.68f).dp))
+                if (total != null) Valor(total, 24.sp, Modifier.widthIn(max = (lado * 0.78f).dp), destaque = true)
                 if (semRede && itens != null) Nota("Sem conexão. Pode estar desatualizado.")
             }
         }
@@ -97,46 +84,37 @@ private fun <T> Lista(
     }
 }
 
-/** O que rola some antes de chegar na hora, em cima, e nas bolinhas, embaixo. */
-private fun Modifier.bordasSuaves() = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
-    drawContent()
-    drawRect(
-        Brush.verticalGradient(
-            0.08f to Color.Transparent, 0.17f to Color.Black, 0.86f to Color.Black, 0.94f to Color.Transparent,
-        ),
-        blendMode = BlendMode.DstIn,
-    )
-}
-
 @Composable
 private fun Nota(texto: String) = Text(
     texto, Modifier.fillMaxWidth(0.8f),
-    style = MaterialTheme.typography.bodySmall, color = Nevoa, textAlign = TextAlign.Center,
+    style = MaterialTheme.typography.bodySmall, color = Suave, textAlign = TextAlign.Center,
 )
 
+/** Uma linha do app: nome em cima, valor embaixo. Com [pago], a barra das parcelas. */
 @Composable
-private fun Item(nome: String, valor: String, detalhe: String? = null, botao: (@Composable () -> Unit)? = null) = Row(
-    Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.13f), RoundedCornerShape(24.dp))
-        .heightIn(min = 58.dp).padding(start = 16.dp, top = 5.dp, bottom = 5.dp),
+private fun Item(
+    nome: String, valor: String, detalhe: String? = null, pago: Float? = null, botao: (@Composable () -> Unit)? = null,
+) = Row(
+    Modifier.fillMaxWidth().cartao().heightIn(min = 58.dp).padding(start = 14.dp, top = 6.dp, bottom = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
 ) {
-    Column(Modifier.weight(1f).padding(end = if (botao == null) 16.dp else 4.dp)) {
-        Row {
+    Column(Modifier.weight(1f).padding(end = if (botao == null) 14.dp else 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 nome, Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall, color = Nevoa, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall, color = Tinta, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (detalhe != null) Text(
                 detalhe, Modifier.padding(start = 8.dp),
-                style = MaterialTheme.typography.bodySmall, color = Nevoa, maxLines = 1,
+                fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 11.sp, color = Suave, maxLines = 1,
             )
         }
-        // Encolhe em vez de cortar: um dígito a menos vira outro valor.
-        val letra = MaterialTheme.typography.titleMedium
-        BasicText(
-            valor, style = letra.copy(color = Color.White), maxLines = 1, softWrap = false,
-            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = letra.fontSize),
-        )
+        Valor(valor, 14.sp, cor = if (pago == null) Tinta else Credito)
+        if (pago != null) Box(
+            Modifier.padding(top = 5.dp).fillMaxWidth().height(5.dp).clip(CircleShape).background(Fio),
+        ) {
+            Box(Modifier.fillMaxWidth(pago).fillMaxHeight().background(Credito))
+        }
     }
     botao?.invoke()
 }

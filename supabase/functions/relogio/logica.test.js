@@ -117,7 +117,7 @@ describe('telas ao lado', () => {
   it('lista só parcelas em aberto, com o valor do mês e a parcela atual', () => {
     const r = resumir(perfil({ parcelamentos: [parc('Sofá', '4'), parc('TV', '12')] }), hoje);
     expect(r.parcelas).toHaveLength(1);
-    expect(r.parcelas[0]).toMatchObject({ nome: 'Sofá', parcela: '5 de 12' });
+    expect(r.parcelas[0]).toMatchObject({ nome: 'Sofá', parcela: '5 de 12', pct: 33 });
     expect(r.parcelas[0].valor).toMatch(/100,00/);
   });
   it('exclui uma só entre duas iguais, com chaves em outra ordem', () => {

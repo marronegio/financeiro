@@ -156,7 +156,7 @@ export function resumir(perfil, hoje) {
     parcelas: data.parcelamentos
       .map((it) => ({ it, p: computeParcela(it) }))
       .filter(({ p }) => p.parc > 0 && !p.done)
-      .map(({ it, p }) => ({ nome: nome(it), valor: BRL(p.mensal), parcela: `${p.pagas + 1} de ${p.parc}` }))
+      .map(({ it, p }) => ({ nome: nome(it), valor: BRL(p.mensal), parcela: `${p.pagas + 1} de ${p.parc}`, pct: p.pct }))
       .reverse(),
   };
 }

@@ -10,7 +10,8 @@ data class Linha(val nome: String, val valor: String, val onde: String)
 /** Uma compra do crédito à vista. [item] é a linha do app, que volta igual para excluir. */
 data class Compra(val nome: String, val valor: String, val item: String)
 
-data class Parcela(val nome: String, val valor: String, val parcela: String)
+/** [pago] vai de 0 a 1. */
+data class Parcela(val nome: String, val valor: String, val parcela: String, val pago: Float)
 
 /** O que as telas mostram, já escrito em reais. Listas null = guardado por uma versão antiga. */
 data class Resumo(
@@ -34,7 +35,7 @@ data class Resumo(
                 o.optString("totalCompras").ifEmpty { null },
                 lista("compras") { Compra(it.getString("nome"), it.getString("valor"), it.getJSONObject("item").toString()) },
                 o.optString("totalParcelas").ifEmpty { null },
-                lista("parcelas") { Parcela(it.getString("nome"), it.getString("valor"), it.getString("parcela")) },
+                lista("parcelas") { Parcela(it.getString("nome"), it.getString("valor"), it.getString("parcela"), it.optInt("pct") / 100f) },
                 texto,
             )
         }

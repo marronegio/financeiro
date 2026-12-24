@@ -4,7 +4,8 @@
 
 ## O que faz
 - Toca no atalho (tile) ou abre o app, fala, e vê o que foi lançado, com **Desfazer**.
-- Tela inicial: o fundo é o logo em luz. A metade violeta traz a fatura do cartão, a azul a sobra disponível (vermelha se negativa), e o corte entre elas anda conforme a proporção. Microfone grande embaixo.
+- Visual: as peças do tema escuro do app (marinho, cartões com borda fina, títulos e valores em IBM Plex Mono, sobra em verde, crédito em laranja, × para excluir), reunidas em `Pecas.kt` e `Tema.kt`. Mudou em `src/styles.css`, muda lá.
+- Tela inicial: o cartão "Resultado do mês" do app, com a sobra em destaque e a fatura do cartão embaixo, e o botão do Mr. Din, pequeno, no centro.
 - Deslizando para o lado: compras do crédito à vista (nome, valor e excluir, com confirmação) e, depois, as parcelas em aberto.
 - Compra sem forma de pagamento: o relógio mostra **Crédito** e **Débito/Pix**. Nada é lançado antes da resposta.
 - Conexão única: o relógio mostra um código de 6 dígitos, digitado em DinPrev → Configurações → Relógio. Lá também se desconecta.
