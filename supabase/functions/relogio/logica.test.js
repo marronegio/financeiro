@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aplicar, consulta, desfazer, disseForma, excluirCompra, hojeBrasilia, interpretar, mensagens, resumir } from './logica.js';
+import { aplicar, consulta, desfazer, disseForma, excluirCompra, hojeBrasilia, interpretar, mensagens, pagarConta, resumir } from './logica.js';
 import { createDefaultState } from '../../../src/state.js';
 
 const msg = (...calls) => ({
@@ -194,6 +194,44 @@ describe('lembretes das despesas fixas', () => {
   it('conta paga não avisa neste mês, e o desligado não avisa nunca', () => {
     expect(resumir(perfil({ despesas: [{ ...luz, pago: '2026-12' }] }), dia).avisos[0].dia).toBe('2027-01-24');
     expect(resumir(perfil({ despesas: [luz], pushVencimentos: false }), dia).avisos).toEqual([]);
+  });
+  it('um aviso por conta, com ids próprios que não mudam com o valor', () => {
+    const net = { nome: 'Internet', valor: '99,90', venc: '25' };
+    const a = resumir(perfil({ despesas: [luz, net, net] }), dia).avisos;
+    expect(a.slice(0, 3).map((x) => x.conta.nome)).toEqual(['Luz', 'Internet', 'Internet']);
+    expect(new Set(a.map((x) => x.id)).size).toBe(a.length);
+    expect(a.every((x) => x.id > 0 && x.id < 2 ** 31)).toBe(true);
+    expect(resumir(perfil({ despesas: [{ ...luz, valor: '1,00' }] }), dia).avisos[0].id).toBe(a[0].id);
+  });
+  it('o aviso da véspera leva o mês do vencimento', () => {
+    const a = resumir(perfil({ despesas: [{ ...luz, venc: '1' }] }), new Date(2026, 11, 31)).avisos;
+    expect(a[0]).toMatchObject({ dia: '2026-12-31', conta: { nome: 'Luz', venc: '1', periodo: '2027-01' } });
+  });
+});
+
+describe('pagarConta', () => {
+  const luz = { nome: 'Luz', valor: '120,00', venc: '25' };
+  const conta = { nome: 'Luz', venc: '25', periodo: '2026-12' };
+  it('marca como o app e o lembrete some', () => {
+    const p = perfil({ despesas: [{ nome: 'Aluguel', valor: '1,00', venc: '5' }, { ...luz, valor: '130,00' }] });
+    const { patch, resposta } = pagarConta(p, conta, hoje);
+    expect(resposta).toEqual({ tipo: 'pago' });
+    expect(Object.keys(patch)).toEqual(['despesas']);
+    expect(patch.despesas.map((d) => d.pago || '')).toEqual(['', '2026-12']);
+    const depois = resumir(perfil({ ...p.data, ...patch }), hoje).avisos;
+    expect(depois.some((a) => a.conta.nome === 'Luz' && a.conta.periodo === '2026-12')).toBe(false);
+  });
+  it('já paga não muda nada nem volta para um mês anterior', () => {
+    for (const pago of ['2026-12', '2027-01'])
+      expect(pagarConta(perfil({ despesas: [{ ...luz, pago }] }), conta, hoje)).toMatchObject({ patch: {}, resposta: { tipo: 'pago' } });
+  });
+  it('de duas iguais, marca uma por vez', () => {
+    const { patch } = pagarConta(perfil({ despesas: [{ ...luz, pago: '2026-12' }, luz] }), conta, hoje);
+    expect(patch.despesas[1].pago).toBe('2026-12');
+  });
+  it('conta que mudou ou pedido estranho não mexe em nada', () => {
+    const p = perfil({ despesas: [luz] });
+    for (const c of [{ ...conta, venc: '26' }, { ...conta, periodo: 'x' }, undefined]) expect(pagarConta(p, c, hoje)).toBe(null);
   });
 });
 

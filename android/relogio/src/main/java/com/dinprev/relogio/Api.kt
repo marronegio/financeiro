@@ -53,7 +53,10 @@ data class Resumo(
                 if (o.isNull("limitePct")) null else o.getInt("limitePct"),
                 if (o.isNull("limiteLivre")) null else o.getString("limiteLivre"),
                 lista("avisos") {
-                    Lembrete(it.getInt("id"), it.getString("dia"), it.getString("titulo"), it.getString("texto"))
+                    Lembrete(
+                        it.getInt("id"), it.getString("dia"), it.getString("titulo"), it.getString("texto"),
+                        it.optJSONObject("conta")?.toString(),
+                    )
                 }.orEmpty(),
                 texto,
             )
@@ -69,6 +72,7 @@ sealed interface Resposta {
     data class Conta(val titulo: String, val valor: String, val itens: List<Pair<String, String>>, val texto: String) : Resposta
     data object Desfeito : Resposta
     data object Excluido : Resposta
+    data object Pago : Resposta
     data class Mensagem(val texto: String) : Resposta
     data object Desconectado : Resposta
 }
@@ -95,6 +99,9 @@ class Api(private val segredo: String) {
     /** Repetir com o mesmo [id] é seguro: o servidor exclui uma vez só. */
     fun excluir(id: String, c: Compra): Resposta = ler(pedir("excluir", "id" to id, "item" to JSONObject(c.item)))
 
+    /** Repetir com o mesmo id é seguro, como em [excluir]. */
+    fun pagar(p: Pagamento): Resposta = ler(pedir("pagar", "id" to p.id, "conta" to JSONObject(p.conta)))
+
     private fun ler(r: Pair<Int, JSONObject>): Resposta {
         val (status, corpo) = r
         if (status == 401) return Resposta.Desconectado
@@ -117,6 +124,7 @@ class Api(private val segredo: String) {
             }
             "desfeito" -> Resposta.Desfeito
             "excluido" -> Resposta.Excluido
+            "pago" -> Resposta.Pago
             else -> Resposta.Mensagem(
                 corpo.optString("texto").ifEmpty { corpo.optString("message") }
                     .ifEmpty { "Algo deu errado. Tente de novo." }

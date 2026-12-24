@@ -293,14 +293,36 @@ function partesDoCartao(c) {
     .concat(c.totAbates > 0 ? [{ id: 'abates', nome: 'Abates', valor: BRL(-c.totAbates), fracao: 0 }] : []);
 }
 
+// Número estável para o aviso de uma conta (int32 positivo, como o Android pede).
+function numero(texto) {
+  let h = 0;
+  for (const ch of texto) h = (Math.imul(h, 31) + ch.codePointAt(0)) | 0;
+  return h & 0x7fffffff;
+}
+
 // Lembretes das despesas fixas: dia ('AAAA-MM-DD') em que o relógio avisa, às 9h dele.
+// Um por conta, e não um por dia como no celular: cada aviso tem o seu "Paguei".
+// `conta` volta igual no pedido `pagar`: as linhas do app não têm id.
 function avisos(data, hoje) {
   if (data.pushVencimentos === false) return [];
   const manha = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
   const dois = (n) => String(n).padStart(2, '0');
-  return buildVencimentoNotifications(data.despesas, manha).map(({ id, at, title, body }) => ({
-    id, dia: `${at.getFullYear()}-${dois(at.getMonth() + 1)}-${dois(at.getDate())}`, titulo: title, texto: body,
-  }));
+  const vistas = {};
+  return data.despesas.flatMap((d) => {
+    const chave = JSON.stringify([d.nome, d.venc]);
+    const n = (vistas[chave] = (vistas[chave] || 0) + 1); // duas contas iguais, dois avisos
+    return buildVencimentoNotifications([d], manha).map(({ id, at, title, body }) => {
+      // O final do id diz o tipo: 0 vence no próprio dia, 1 no dia seguinte.
+      const vence = new Date(at.getFullYear(), at.getMonth(), at.getDate() + (id % 10));
+      return {
+        id: numero(`${id}|${chave}|${n}`),
+        dia: `${at.getFullYear()}-${dois(at.getMonth() + 1)}-${dois(at.getDate())}`,
+        titulo: title,
+        texto: body,
+        conta: { nome: d.nome, venc: d.venc, periodo: `${vence.getFullYear()}-${dois(vence.getMonth() + 1)}` },
+      };
+    });
+  }).sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0));
 }
 
 // O que o relógio mostra: os dois números da tela inicial, pela mesma conta do
@@ -362,6 +384,21 @@ export function excluirCompra(perfil, item, hoje) {
   const cartao = resto.length ? resto : [{ nome: '', valor: '', cat: '' }];
   // Sem `itens`: a exclusão não entra no "desfazer" dos lançamentos.
   return { patch: diferenca(antes, { ...data, cartao }), itens: [], resposta: { tipo: 'excluido', item } };
+}
+
+// Marca uma despesa fixa como paga no mês do vencimento, como o ✓ do app. O valor
+// pode ter mudado desde o aviso; nome e dia dizem qual é. null = não está mais lá.
+export function pagarConta(perfil, conta, hoje) {
+  const antes = migrateProfile(perfil).data;
+  const data = applyRollover(antes, hoje);
+  const { nome, venc, periodo } = conta || {};
+  if (!/^\d{4}-\d{2}$/.test(periodo || '')) return null;
+  const iguais = data.despesas.filter((d) => d.nome === nome && d.venc === venc);
+  if (!iguais.length) return null;
+  // Já paga, no celular ou num mês à frente: nada a mudar, e não é erro.
+  const alvo = iguais.find((d) => !(d.pago >= periodo));
+  const despesas = data.despesas.map((d) => (d === alvo ? { ...d, pago: periodo } : d));
+  return { patch: diferenca(antes, { ...data, ...(alvo && { despesas }) }), itens: [], resposta: { tipo: 'pago' } };
 }
 
 // "Hoje" em Brasília como Date local: o servidor roda em UTC e, à noite, já

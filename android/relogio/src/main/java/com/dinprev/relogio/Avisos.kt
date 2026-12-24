@@ -29,8 +29,11 @@ import java.time.ZoneId
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
-/** Lembrete de despesa fixa. [dia] em 'AAAA-MM-DD'; o aviso sai às [Avisos.HORA] do relógio. */
-data class Lembrete(val id: Int, val dia: String, val titulo: String, val texto: String)
+/**
+ * Lembrete de despesa fixa. [dia] em 'AAAA-MM-DD'; o aviso sai às [Avisos.HORA] do relógio.
+ * [conta] volta igual ao servidor para marcar como paga; null = guardado por uma versão antiga.
+ */
+data class Lembrete(val id: Int, val dia: String, val titulo: String, val texto: String, val conta: String?)
 
 /**
  * Os mesmos lembretes do celular, avisados pelo próprio relógio: funcionam com o
@@ -48,14 +51,20 @@ object Avisos {
     fun agendar(context: Context) {
         val guarda = Guarda(context)
         FonteDoMostrador.atualizar(context)
+        val lembretes = guarda.lembretes
+        // Conta paga (aqui ou no celular), dia que passou ou relógio desconectado: o aviso sai da tela.
+        val (valem, venceram) = guarda.avisados.partition { id -> lembretes.any { it.id == id } }
+        if (venceram.isNotEmpty()) {
+            for (id in venceram) NotificationManagerCompat.from(context).cancel(id)
+            guarda.avisados = valem.toSet()
+        }
         val alarmes = context.getSystemService(AlarmManager::class.java)
         val tocar = PendingIntent.getBroadcast(
             context, 0, Intent(context, AvisosReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val agora = LocalDateTime.now()
-        val proximo = guarda.resumo?.lembretes.orEmpty().takeIf { guarda.conectado }.orEmpty()
-            .map { LocalDate.parse(it.dia).atTime(HORA, 0) }.filter { it > agora }.minOrNull()
+        val proximo = lembretes.map { LocalDate.parse(it.dia).atTime(HORA, 0) }.filter { it > agora }.minOrNull()
         if (proximo == null) alarmes.cancel(tocar)
         else alarmes.setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP, proximo.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), tocar,
@@ -97,38 +106,46 @@ object Avisos {
     @SuppressLint("MissingPermission") // conferida em permitidos()
     fun mostrar(context: Context) {
         val guarda = Guarda(context)
-        val lista = guarda.resumo?.lembretes.orEmpty()
         val agora = LocalDateTime.now()
-        if (guarda.conectado && permitidos(context) && agora.hour in HORA until ATE) {
+        if (permitidos(context) && agora.hour in HORA until ATE) {
             val hoje = agora.toLocalDate().toString()
-            val novos = lista.filter { it.dia == hoje && it.id !in guarda.avisados }
+            val novos = guarda.lembretes.filter { it.dia == hoje && it.id !in guarda.avisados }
             if (novos.isNotEmpty()) {
-                val gerente = context.getSystemService(NotificationManager::class.java)
-                gerente.createNotificationChannel(
-                    NotificationChannel(CANAL, "Vencimentos", NotificationManager.IMPORTANCE_HIGH)
-                )
-                val abrir = PendingIntent.getActivity(
-                    context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-                )
-                for (l in novos) NotificationManagerCompat.from(context).notify(
-                    l.id,
-                    NotificationCompat.Builder(context, CANAL)
-                        .setSmallIcon(R.drawable.ic_aviso)
-                        .setColor(0xFF635BFF.toInt())
-                        .setContentTitle(l.titulo)
-                        .setContentText(l.texto)
-                        .setStyle(NotificationCompat.BigTextStyle().bigText(l.texto))
-                        .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                        .setPriority(NotificationCompat.PRIORITY_HIGH)
-                        .setContentIntent(abrir)
-                        .setAutoCancel(true)
-                        .build(),
-                )
+                for (l in novos) notificar(context, l.id, l.titulo, l.texto, l.conta)
+                guarda.avisados += novos.map { it.id }
             }
-            // Só interessa lembrar dos que ainda estão na lista.
-            guarda.avisados = (guarda.avisados + novos.map { it.id }).filter { id -> lista.any { it.id == id } }.toSet()
         }
         agendar(context)
+    }
+
+    /** Com [conta], o aviso leva o botão "Paguei". */
+    @SuppressLint("MissingPermission")
+    fun notificar(context: Context, id: Int, titulo: String, texto: String, conta: String? = null) {
+        if (!permitidos(context)) return
+        context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CANAL, "Vencimentos", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val abrir = PendingIntent.getActivity(
+            context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        val aviso = NotificationCompat.Builder(context, CANAL)
+            .setSmallIcon(R.drawable.ic_aviso)
+            .setColor(0xFF635BFF.toInt())
+            .setContentTitle(titulo)
+            .setContentText(texto)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(texto))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(abrir)
+            .setAutoCancel(true)
+        if (conta != null) aviso.addAction(
+            R.drawable.ic_pago, "Paguei",
+            PendingIntent.getBroadcast(
+                context, id, Intent(context, PagueiReceiver::class.java).putExtra(PagueiReceiver.CONTA, conta),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
+        NotificationManagerCompat.from(context).notify(id, aviso.build())
     }
 }
 

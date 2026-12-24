@@ -50,6 +50,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".PagueiReceiver"
+            android:exported="false" />
+
         <!-- No mostrador do relógio. Só atualizam quando os números mudam. -->
         <service
             android:name=".FonteSobra"

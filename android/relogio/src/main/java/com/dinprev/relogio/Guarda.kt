@@ -17,7 +17,10 @@ data class Pendente(
     val esperaPessoa get() = pedeForma || aviso != null
 }
 
-/** O que fica no relógio: o segredo do aparelho, se está conectado e a fila. */
+/** "Paguei" tocado num lembrete e ainda não confirmado pelo servidor. [conta] é a do [Lembrete]. */
+data class Pagamento(val id: String, val conta: String)
+
+/** O que fica no relógio: o segredo do aparelho, se está conectado e as filas. */
 class Guarda(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("dinprev", Context.MODE_PRIVATE)
 
@@ -52,6 +55,32 @@ class Guarda(context: Context) {
     var resumo: Resumo?
         get() = prefs.getString("resumo", null)?.let(Resumo::ler)
         set(r) = prefs.edit { putString("resumo", r?.bruto) }
+
+    /** Os que valem agora: sem os de contas que a pessoa acabou de marcar como pagas. */
+    val lembretes: List<Lembrete>
+        get() {
+            if (!conectado) return emptyList()
+            val pagas = pagamentos().map { it.conta }
+            return resumo?.lembretes.orEmpty().filter { it.conta == null || it.conta !in pagas }
+        }
+
+    fun pagamentos(): List<Pagamento> = synchronized(trava) {
+        val a = JSONArray(prefs.getString("pagamentos", "[]"))
+        List(a.length()) { a.getJSONObject(it).run { Pagamento(getString("id"), getString("conta")) } }
+    }
+
+    /** Um por conta: tocar no aviso da véspera e no do dia paga uma vez só. */
+    fun pagar(p: Pagamento) = synchronized(trava) {
+        if (pagamentos().none { it.conta == p.conta }) gravarPagamentos(pagamentos() + p)
+    }
+
+    fun tirarPagamento(id: String) = synchronized(trava) { gravarPagamentos(pagamentos().filter { it.id != id }) }
+
+    private fun gravarPagamentos(l: List<Pagamento>) {
+        val a = JSONArray()
+        for (p in l) a.put(JSONObject().put("id", p.id).put("conta", p.conta))
+        prefs.edit(commit = true) { putString("pagamentos", a.toString()) }
+    }
 
     fun fila(): List<Pendente> = synchronized(trava) {
         val a = JSONArray(prefs.getString("fila", "[]"))

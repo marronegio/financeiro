@@ -22,8 +22,8 @@ android {
         targetSdkVersion 35
         // Celular e relógio dividem o pacote, então os códigos não podem colidir:
         // os do relógio começam em 1.000.000.
-        versionCode 1000008
-        versionName '1.7.0'
+        versionCode 1000009
+        versionName '1.8.0'
         buildConfigField 'String', 'FUNCAO_URL', "\"${supabaseUrl}/functions/v1/relogio\""
     }
     buildFeatures {

@@ -9,6 +9,7 @@
 - Perguntas ao Mr. Din, pelo mesmo microfone: "quanto gastei com mercado?". O modelo escolhe os gastos e o servidor soma, garantindo o mês e a categoria; o relógio mostra o total e o que entrou nele. Sobra, fatura e limite vêm prontos dos totais. Alcança o mês atual e os 3 últimos fechados. Cada pergunta usa 1 crédito de IA.
 - Mostrador: duas fontes de dados para o mostrador, "Sobra do mês" e "Limite do cartão". Mudam na hora com o que é feito no relógio; o que é feito no celular chega em até cerca de 1 hora, ou ao abrir o app. Relógio desconectado mostra "—".
 - Lembretes das despesas fixas: os mesmos do celular (`src/lib/vencimentos.js`), às 9h do relógio. Alarme local; antes de avisar, busca a lista para não cobrar conta paga, e sem rede usa a guardada. Com o relógio avisando, a cópia das notificações do celular é desligada para não vir em dobro.
+- "Paguei" no lembrete: cada conta tem o seu aviso, e o botão a marca como paga no mês do vencimento, como o ✓ do app. O toque fica guardado no relógio até o servidor confirmar; sem internet, vai quando ela voltar. Se a conta mudou no celular nesse meio-tempo, o relógio avisa que não marcou.
 - Deslizando para o lado: compras do crédito à vista (nome, valor e excluir, com confirmação) e, depois, as parcelas em aberto.
 - Compra sem forma de pagamento: o relógio mostra **Crédito** e **Débito/Pix**. Nada é lançado antes da resposta.
 - Conexão única: o relógio mostra um código de 6 dígitos, digitado em DinPrev → Configurações → Relógio. Lá também se desconecta.

@@ -59,6 +59,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
     /** Chamado ao abrir e ao voltar para o app. */
     fun retomar() {
         if (!guarda.conectado) return parear()
+        if (guarda.pagamentos().isNotEmpty()) PagamentoWorker.agendar(getApplication())
         if (guarda.fila().any { !it.esperaPessoa } && tela !is Tela.Pensando) EnvioWorker.agendar(getApplication())
         if (tela is Tela.Inicio) {
             inicio()
@@ -196,7 +197,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
                         guarda.tirar(p.id)
                         tela = Tela.Aviso(r.texto, p.texto)
                     }
-                    is Resposta.Desfeito, is Resposta.Excluido -> inicio()
+                    is Resposta.Desfeito, is Resposta.Excluido, is Resposta.Pago -> inicio()
                 }
             } catch (_: IOException) {
                 EnvioWorker.agendar(getApplication())

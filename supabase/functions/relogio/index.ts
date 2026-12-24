@@ -5,6 +5,7 @@
 //   situacao                       → { conectado }
 //   resumo                         → totais, compras do crédito à vista e parcelas
 //   excluir   { id, item }         → { tipo: 'excluido' | 'mensagem', ... }
+//   pagar     { id, conta }        → { tipo: 'pago' | 'mensagem', ... }
 //   falar     { id, texto, forma } → { tipo: 'lancado' | 'forma' | 'conta' | 'mensagem', ... }
 //   desfazer  { id }               → { tipo: 'desfeito' | 'mensagem', ... }
 // Ações da tela de Configurações (JWT do usuário):
@@ -17,7 +18,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { consumeAiCreditFor } from '../_shared/aiCredits.ts'
 import { REGRAS_ONDE_LANCAR, tools } from '../_shared/mrDin.ts'
 import {
-  aplicar, consulta, desfazer, excluirCompra, FERRAMENTAS_RELOGIO, hojeBrasilia, interpretar, mensagens, resumir,
+  aplicar, consulta, desfazer, excluirCompra, FERRAMENTAS_RELOGIO, hojeBrasilia, interpretar, mensagens, pagarConta, resumir,
 } from './logica.js'
 
 const cors = {
@@ -161,17 +162,16 @@ async function desfazerLancamento(disp: any, id: string) {
   return r ? json({ tipo: 'desfeito' }) : mensagem('Esse lançamento já mudou. Ajuste no celular.')
 }
 
-// O `id` é do pedido: reenviar encontra o registro e não exclui outra compra igual.
+// Mudança pedida num toque. O `id` é do pedido: reenviar encontra o registro e não
+// exclui outra compra igual, nem marca outra conta igual.
 // deno-lint-ignore no-explicit-any
-async function excluir(disp: any, body: any) {
+async function mudar(disp: any, body: any, calcular: (p: any) => any, naoAchei: string) {
   if (!UUID.test(body.id || '')) return erro(400, 'id_invalido', 'Pedido inválido.')
   const feito = ok(await admin.from('relogio_lancamentos').select('resposta')
     .eq('dispositivo_id', disp.id).eq('id', body.id).maybeSingle())
   if (feito) return json(feito.resposta)
-  const r = await gravar(disp, body.id, await lerPerfil(disp),
-    // deno-lint-ignore no-explicit-any
-    (p: any) => excluirCompra(p, body.item, hojeBrasilia()))
-  return r ? json(r.resposta) : mensagem('Esse gasto já mudou no celular. Atualizei a lista.')
+  const r = await gravar(disp, body.id, await lerPerfil(disp), calcular)
+  return r ? json(r.resposta) : mensagem(naoAchei)
 }
 
 // deno-lint-ignore no-explicit-any
@@ -227,7 +227,14 @@ Deno.serve(async (req) => {
       return perfil ? json(resumir(perfil, hojeBrasilia())) : erro(404, 'sem_perfil', 'Sem dados ainda.')
     }
     if (acao === 'falar') return await falar(disp, body)
-    if (acao === 'excluir') return await excluir(disp, body)
+    if (acao === 'excluir') {
+      return await mudar(disp, body, (p) => excluirCompra(p, body.item, hojeBrasilia()),
+        'Esse gasto já mudou no celular. Atualizei a lista.')
+    }
+    if (acao === 'pagar') {
+      return await mudar(disp, body, (p) => pagarConta(p, body.conta, hojeBrasilia()),
+        'Essa conta mudou no celular. Marque por lá.')
+    }
     if (acao === 'desfazer') return await desfazerLancamento(disp, body.id)
     return erro(400, 'acao_invalida', 'Pedido inválido.')
   } catch (err) {
