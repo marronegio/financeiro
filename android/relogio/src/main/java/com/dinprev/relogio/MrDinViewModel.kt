@@ -26,6 +26,7 @@ sealed interface Tela {
     data class Pensando(val texto: String) : Tela
     data class Forma(val pendente: Pendente) : Tela
     data class Lancado(val id: String, val itens: List<Linha>) : Tela
+    data class Conta(val resposta: Resposta.Conta) : Tela
     /** [id] é do pedido e não muda ao tentar de novo. */
     data class Excluir(val compra: Compra, val id: String, val falhou: Boolean = false) : Tela
     data class Aviso(val texto: String, val frase: String? = null, val digitar: Boolean = false) : Tela
@@ -87,7 +88,15 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
         atualizando = viewModelScope.launch {
             // Sem rede, ficam os últimos.
             val novo = try {
-                io { api.resumo() }.also { semRede = false }
+                val r = io { api.resumo() }
+                semRede = false
+                // Desconectado pelo celular: os números somem daqui e do mostrador na hora.
+                if (r == null && !io { api.conectado() }) {
+                    guarda.conectado = false
+                    // Fora deste trabalho: parear() o cancela.
+                    viewModelScope.launch { parear() }
+                }
+                r
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -168,6 +177,8 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
                     is Resposta.Lancado -> {
                         guarda.tirar(p.id)
                         tela = Tela.Lancado(p.id, r.itens)
+                        // Já, e não ao voltar: a pessoa pode ir direto para o mostrador.
+                        atualizarResumo()
                     }
                     is Resposta.PedeForma -> p.copy(pedeForma = true).let {
                         guarda.salvar(it)
@@ -177,6 +188,10 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
                         guarda.conectado = false
                         parear()
                     }
+                    is Resposta.Conta -> {
+                        guarda.tirar(p.id)
+                        tela = Tela.Conta(r)
+                    }
                     is Resposta.Mensagem -> {
                         guarda.tirar(p.id)
                         tela = Tela.Aviso(r.texto, p.texto)
@@ -185,7 +200,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (_: IOException) {
                 EnvioWorker.agendar(getApplication())
-                tela = Tela.Aviso("Sem conexão. Guardei e lanço assim que a internet voltar.", p.texto)
+                tela = Tela.Aviso("Sem conexão. Guardei e resolvo assim que a internet voltar.", p.texto)
             }
         }
     }
@@ -194,7 +209,7 @@ class MrDinViewModel(app: Application) : AndroidViewModel(app) {
         tela = Tela.Pensando("Desfazendo…")
         viewModelScope.launch {
             tela = try {
-                when (val r = io { api.desfazer(id) }) {
+                when (val r = io { api.desfazer(id) }.also { atualizarResumo() }) {
                     is Resposta.Desfeito -> Tela.Aviso("Lançamento desfeito.")
                     is Resposta.Mensagem -> Tela.Aviso(r.texto)
                     else -> Tela.Aviso("Relógio desconectado. Ajuste no celular.")

@@ -1,7 +1,7 @@
 // Regras do lançamento pelo relógio, sem rede nem banco (testável no vitest).
 
 import { applyAiAction } from '../../../src/lib/aiActions.js';
-import { applyRollover } from '../../../src/history.js';
+import { applyRollover, fmtPeriodo, resumoMes } from '../../../src/history.js';
 import { migrateProfile, getCardCategories } from '../../../src/state.js';
 import { BRL, compute, computeParcela, toNumber } from '../../../src/money.js';
 import { buildVencimentoNotifications } from '../../../src/lib/vencimentos.js';
@@ -34,15 +34,114 @@ export const FERRAMENTAS_RELOGIO = [
     type: 'function',
     function: {
       name: 'responder',
-      description: 'Use quando não der para lançar: falta o valor, ou não é um lançamento.',
+      description:
+        'Use quando não der para lançar (falta o valor), ou para responder uma pergunta cuja resposta já está pronta nos TOTAIS.',
       parameters: {
         type: 'object',
-        properties: { texto: { type: 'string', description: 'Até 90 caracteres.' } },
+        properties: { texto: { type: 'string', description: 'Até 120 caracteres.' } },
         required: ['texto'],
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'somar_gastos',
+      description:
+        'Responde "quanto gastei com X": escolha as linhas dos GASTOS que são X. Quem soma é o app; não faça a conta.',
+      parameters: {
+        type: 'object',
+        properties: {
+          titulo: { type: 'string', description: 'O que foi somado, até 20 caracteres, sem o mês (ex: "Mercado").' },
+          mes: {
+            type: 'string',
+            description:
+              '"atual", salvo se a pessoa disser outro. Mês passado é o mês fechado mais recente: use o AAAA-MM dele. "todos" para vários meses.',
+          },
+          categoria: {
+            type: 'string',
+            description:
+              'Id da categoria, só se perguntou por ela inteira (comida = alimentacao, transporte, saúde...). O app pega todas as linhas dela.',
+          },
+          linhas: {
+            type: 'array',
+            items: { type: 'integer' },
+            description:
+              'Para uma coisa ou loja: os números de TODAS as linhas do mês que servem, incluindo lojas desse tipo (mercado: Mercado, Atacadão, Carrefour...).',
+          },
+        },
+        required: ['titulo', 'mes', 'linhas'],
+      },
+    },
+  },
 ];
+
+const MESES_FECHADOS = 3;
+
+// Os números da pessoa, para o Mr. Din responder perguntas. Os gastos saem
+// numerados: ele aponta as linhas e a soma é feita aqui, porque modelo erra conta.
+export function consulta(perfil, hoje) {
+  const data = applyRollover(migrateProfile(perfil).data, hoje);
+  const c = compute(data);
+  const cats = getCardCategories(data);
+  const etiqueta = (id) => cats.find((x) => x.id === id)?.label;
+  const linhas = [];
+  const secao = (titulo, mes, itens) => {
+    const texto = itens
+      .filter((it) => it.valor > 0)
+      .map((it) => {
+        linhas.push({ nome: String(it.nome || '').trim() || 'Sem nome', valor: it.valor, mes, cat: it.cat });
+        const l = linhas[linhas.length - 1];
+        return `${linhas.length}. ${l.nome}: ${BRL(l.valor)} (${it.onde})`;
+      });
+    return texto.length ? [`${titulo}:`, ...texto] : [`${titulo}: nenhum`];
+  };
+  const simples = (lista, onde) => (lista || []).map((it) => ({
+    nome: it.nome, cat: it.cat, valor: toNumber(it.valor), onde: [onde, etiqueta(it.cat)].filter(Boolean).join(', '),
+  }));
+  const gastos = secao('GASTOS DO MÊS ATUAL', 'atual', [
+    ...simples(data.cartao, 'crédito à vista'),
+    ...simples(data.debito, 'débito/Pix'),
+    ...data.parcelamentos.map((it) => ({ it, p: computeParcela(it) })).filter(({ p }) => p.parc > 0 && !p.done)
+      .map(({ it, p }) => ({ nome: it.nome, valor: p.mensal, onde: `parcela ${p.pagas + 1} de ${p.parc}, faltam ${BRL(p.falta)}` })),
+    ...simples(data.assinaturas, 'assinatura'),
+    ...data.despesas.map((it) => ({
+      nome: it.nome, valor: toNumber(it.valor), onde: `despesa fixa${it.venc ? `, vence dia ${it.venc}` : ''}`,
+    })),
+    ...simples(data.doacoes, 'doação'),
+  ]);
+
+  const meses = (data.historico || []).slice(-MESES_FECHADOS).reverse().map((h) => resumoMes(h, cats));
+  const totais = [
+    'TOTAIS DO MÊS ATUAL:',
+    `Total de gastos: ${BRL(c.gastos)}`,
+    `Fatura do cartão: ${BRL(c.faturaCartao)}`,
+    `Compras no crédito à vista: ${BRL(c.totCartao)}`,
+    `Débito e Pix: ${BRL(c.totDebito)}`,
+    `Parcelas do mês: ${BRL(c.parcelaMensal)}; saldo a pagar das parcelas: ${BRL(c.parcelaRestante)}`,
+    `Assinaturas: ${BRL(c.totAss)}`,
+    `Despesas fixas: ${BRL(c.totDesp)}`,
+    `Renda: salário ${BRL(c.salario)}, renda extra ${BRL(c.totRendaExtra)}`,
+    `Quer guardar no mês: ${BRL(c.guardar)}`,
+    `Sobra, ou quanto ainda pode gastar: ${BRL(c.sobra)}`,
+    c.limiteCartao > 0
+      ? `Limite do cartão: ${BRL(c.limiteCartao)}, ocupado ${BRL(c.limiteUsado)}, livre ${BRL(c.limiteDisponivel)}`
+      : 'Limite do cartão: a pessoa não informou',
+    ...meses.map((m) => `Mês fechado ${m.label}: gastou ${BRL(m.gasto)}, fatura ${BRL(m.cartao)}, ganhou ${BRL(m.ganhos)}`),
+  ];
+  return {
+    linhas,
+    texto: [
+      ...totais, '', ...gastos,
+      ...meses.flatMap((m) => ['', ...secao(
+        `GASTOS DE ${m.periodo} (${m.label}, mês fechado)`, m.periodo,
+        m.grupos.flatMap((g) => g.itens.map((it) => ({
+          nome: it.nome, cat: it.cat, valor: it.valor, onde: [g.label.toLowerCase(), it.catLabel].filter(Boolean).join(', '),
+        }))),
+      )]),
+    ].join('\n'),
+  };
+}
 
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -53,16 +152,20 @@ export const disseForma = (texto) =>
     semAcento(texto),
   );
 
-export function mensagens(texto, forma, data, regras) {
+export function mensagens(texto, forma, data, regras, dados = '') {
   const cats = getCardCategories(data).map((c) => `${c.id}=${c.label}`).join(', ');
   const sistema = [
     'Você é o Mr. Din, do DinPrev, um app brasileiro de finanças pessoais, dentro de um relógio.',
-    'A pessoa fala UMA frase, transcrita automaticamente, e você chama ferramentas para lançar.',
+    'A pessoa fala UMA frase, transcrita automaticamente: um gasto para lançar ou uma pergunta sobre o dinheiro dela.',
     'Responda SEMPRE chamando ferramenta. Vários gastos na frase: uma chamada para cada.',
     'Valores em reais: "quarenta e cinco e noventa" é 45.90. NUNCA invente um valor.',
-    'Falta o valor, a frase não é um lançamento ou é uma pergunta: use responder. Aqui você só lança;',
-    'consultas ficam no app do celular. Falta a forma de pagamento de uma compra avulsa: use',
+    'Falta o valor de um lançamento: use responder. Falta a forma de pagamento de uma compra avulsa: use',
     'perguntar_forma_pagamento e não lance nada.',
+    'PERGUNTA ("quanto gastei...", "quanto sobra...", "qual..."): nunca lance nada.',
+    '- Quanto gastou com uma coisa, loja ou categoria: use somar_gastos. Nenhuma linha do mês serve? Mande linhas vazias.',
+    '- A resposta está nos TOTAIS (sobra, fatura, limite, total do mês) ou numa linha só: use responder com o',
+    '  número copiado de lá, numa frase que diga o que ele é (ex: "Sobram R$ 300,00 este mês."). Não faça contas. Se não está nos dados, diga que não sabe.',
+    'Não dê conselho de investimento.',
     'O nome é curto e com inicial maiúscula (ex: "Mercado").',
     '',
     ...regras,
@@ -73,6 +176,7 @@ export function mensagens(texto, forma, data, regras) {
     const nome = forma === 'credito' ? 'crédito' : 'débito/Pix';
     sistema.push('', `A pessoa já respondeu: as compras sem forma de pagamento dita foram no ${nome}. Não pergunte.`);
   }
+  if (dados) sistema.push('', '# DADOS DA PESSOA (só para responder perguntas)', dados);
   return [
     { role: 'system', content: sistema.join('\n') },
     { role: 'user', content: texto },
@@ -80,7 +184,8 @@ export function mensagens(texto, forma, data, regras) {
 }
 
 // Resposta do modelo → { tipo: 'lancar', acoes } | { tipo: 'forma' } | { tipo: 'mensagem', texto }
-export function interpretar(message, texto, forma) {
+// | { tipo: 'conta', ... } (a soma de `linhas`, vindas de `consulta`)
+export function interpretar(message, texto, forma, linhas = []) {
   const chamadas = (message?.tool_calls || []).map((c) => {
     let args = {};
     try {
@@ -93,13 +198,17 @@ export function interpretar(message, texto, forma) {
   const acoes = chamadas.filter((c) => DESTINOS[c.nome]);
   const falou = disseForma(texto);
 
+  // Somar é pergunta: se o modelo juntou um lançamento, foi engano.
+  const soma = chamadas.find((c) => c.nome === 'somar_gastos');
+  if (soma) return somar(soma.args, linhas);
+
   const quisPerguntar = chamadas.some((c) => c.nome === 'perguntar_forma_pagamento');
   if (!forma && (quisPerguntar || (!falou && acoes.some((a) => AVULSAS.includes(a.nome))))) {
     return { tipo: 'forma' };
   }
   if (!acoes.length) {
     const fala = chamadas.find((c) => c.nome === 'responder')?.args.texto || message?.content;
-    return { tipo: 'mensagem', texto: String(fala || NAO_ENTENDI).slice(0, 200) };
+    return { tipo: 'mensagem', texto: String(fala || NAO_ENTENDI).slice(0, 240) };
   }
   const semValor = acoes.some(({ args }) => !(Number(args.valor ?? args.total) >= 0.01));
   if (semValor) return { tipo: 'mensagem', texto: 'Não peguei o valor. Fale de novo com o valor.' };
@@ -110,6 +219,31 @@ export function interpretar(message, texto, forma) {
     for (const a of acoes) if (AVULSAS.includes(a.nome)) a.nome = certa;
   }
   return { tipo: 'lancar', acoes };
+}
+
+// O modelo escolhe as linhas; o resto é garantido aqui, para a mesma pergunta não
+// mudar de resposta: só o mês pedido, tudo que tem o nome dito ("Mercado" pega
+// "Supermercado") e a categoria só quando a pergunta é sobre ela.
+function somar({ titulo, mes, categoria, linhas: escolhidas }, linhas) {
+  const periodo = mes === 'todos' || linhas.some((l) => l.mes === mes) ? mes : 'atual';
+  const quando = periodo === 'atual' ? '' : periodo === 'todos' ? ', todos os meses' : `, ${fmtPeriodo(periodo)}`;
+  const nome = (String(titulo || '').trim().slice(0, 24) || 'Gastos') + quando;
+  const doMes = linhas.map((l, i) => ({ ...l, n: i + 1 })).filter((l) => periodo === 'todos' || l.mes === periodo);
+  const numeros = new Set(Array.isArray(escolhidas) ? escolhidas.map(Number) : []);
+  const dito = semAcento(titulo).trim();
+  const temNome = (l) => dito.length > 2 && semAcento(l.nome).includes(dito);
+  const ehCategoria = categoria && (!doMes.some(temNome) || dito === semAcento(categoria));
+  const itens = doMes.filter((l) => numeros.has(l.n) || temNome(l) || (ehCategoria && l.cat === categoria));
+  if (!itens.length) return { tipo: 'mensagem', texto: `Não achei gasto com ${nome}${quando ? '' : ' neste mês'}.` };
+  const valor = BRL(itens.reduce((s, it) => s + it.valor, 0));
+  return {
+    tipo: 'conta',
+    titulo: nome,
+    valor,
+    itens: itens.map((it) => ({ nome: it.nome, valor: BRL(it.valor) })),
+    // Para quem só sabe mostrar texto: a fila do relógio e as versões antigas.
+    texto: `${nome}: ${valor}`,
+  };
 }
 
 // Só as chaves que mudaram, para o patch por campo.

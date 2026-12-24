@@ -65,6 +65,8 @@ data class Resumo(
 sealed interface Resposta {
     data class Lancado(val itens: List<Linha>) : Resposta
     data object PedeForma : Resposta
+    /** Resposta a "quanto gastei com...". [texto] diz o mesmo numa linha. */
+    data class Conta(val titulo: String, val valor: String, val itens: List<Pair<String, String>>, val texto: String) : Resposta
     data object Desfeito : Resposta
     data object Excluido : Resposta
     data class Mensagem(val texto: String) : Resposta
@@ -105,6 +107,14 @@ class Api(private val segredo: String) {
                 })
             }
             "forma" -> Resposta.PedeForma
+            "conta" -> {
+                val a = corpo.getJSONArray("itens")
+                Resposta.Conta(
+                    corpo.getString("titulo"), corpo.getString("valor"),
+                    List(a.length()) { a.getJSONObject(it).run { getString("nome") to getString("valor") } },
+                    corpo.getString("texto"),
+                )
+            }
             "desfeito" -> Resposta.Desfeito
             "excluido" -> Resposta.Excluido
             else -> Resposta.Mensagem(

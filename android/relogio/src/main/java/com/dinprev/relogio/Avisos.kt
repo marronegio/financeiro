@@ -44,9 +44,10 @@ object Avisos {
     fun permitidos(context: Context) = Build.VERSION.SDK_INT < 33 ||
         context.checkSelfPermission(POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    /** Marca o próximo aviso a partir do que está guardado. Chamar sempre que a lista mudar. */
+    /** Põe em dia o que vive fora do app: mostrador e próximo aviso. Chamar sempre que o resumo mudar. */
     fun agendar(context: Context) {
         val guarda = Guarda(context)
+        FonteDoMostrador.atualizar(context)
         val alarmes = context.getSystemService(AlarmManager::class.java)
         val tocar = PendingIntent.getBroadcast(
             context, 0, Intent(context, AvisosReceiver::class.java),
@@ -61,10 +62,11 @@ object Avisos {
         )
 
         // De tempos em tempos busca a lista: a conta pode ter sido criada ou paga no celular.
+        // Com os números no mostrador, mais vezes: ali a pessoa olha sem abrir o app.
         val trabalhos = WorkManager.getInstance(context)
         if (guarda.conectado) trabalhos.enqueueUniquePeriodicWork(
-            "avisos", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<AvisosWorker>(6, TimeUnit.HOURS)
+            "avisos", ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<AvisosWorker>(if (guarda.mostradores.isEmpty()) 6 else 1, TimeUnit.HOURS)
                 .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED)).build(),
         ) else trabalhos.cancelUniqueWork("avisos")
 

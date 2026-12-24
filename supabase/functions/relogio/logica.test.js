@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aplicar, desfazer, disseForma, excluirCompra, hojeBrasilia, interpretar, mensagens, resumir } from './logica.js';
+import { aplicar, consulta, desfazer, disseForma, excluirCompra, hojeBrasilia, interpretar, mensagens, resumir } from './logica.js';
 import { createDefaultState } from '../../../src/state.js';
 
 const msg = (...calls) => ({
@@ -41,6 +41,55 @@ describe('interpretar', () => {
   it('resposta vazia ou só texto vira mensagem', () => {
     expect(interpretar({}, 'oi').texto).toMatch(/Não entendi/);
     expect(interpretar(msg(['responder', { texto: 'Quanto foi?' }]), 'mercado').texto).toBe('Quanto foi?');
+  });
+});
+
+describe('perguntas', () => {
+  const p = perfil({
+    salario: '3.000,00',
+    cartao: [{ nome: 'Mercado', valor: '100,10', cat: 'alimentacao' }, { nome: '', valor: '' }],
+    debito: [{ nome: 'Mercado', valor: '50,20', cat: 'alimentacao' }, { nome: 'Uber', valor: '20,00', cat: 'transporte' }],
+    historico: [{
+      periodo: '2026-11', gasto: 90, detalhes: { cartao: [{ nome: 'Mercado', valor: 90, cat: 'alimentacao' }] },
+    }],
+  });
+  const { linhas, texto } = consulta(p, hoje);
+
+  it('numera os gastos na mesma ordem do texto, com os meses fechados depois', () => {
+    expect(linhas.map((l) => l.nome)).toEqual(['Mercado', 'Mercado', 'Uber', 'Mercado']);
+    expect(texto).toMatch(/1\. Mercado: R\$\s100,10 \(crédito à vista/);
+    expect(texto).toMatch(/4\. Mercado: R\$\s90,00/);
+    expect(texto).toMatch(/GASTOS DE 2026-11/);
+  });
+  it('soma as linhas escolhidas, sem repetir nem aceitar linha inventada', () => {
+    const r = interpretar(msg(['somar_gastos', { titulo: 'Mercado', mes: 'atual', linhas: [1, 2, 2, 99] }]), 'quanto gastei com mercado', undefined, linhas);
+    expect(r).toMatchObject({ tipo: 'conta', titulo: 'Mercado' });
+    expect(r.valor).toMatch(/150,30/);
+    expect(r.itens).toHaveLength(2);
+    expect(r.texto).toMatch(/Mercado: .*150,30/);
+  });
+  it('não mistura meses, mesmo se o modelo misturar', () => {
+    const pede = (mes) => interpretar(msg(['somar_gastos', { titulo: 'Mercado', mes, linhas: [1, 2, 4] }]), 'x', undefined, linhas);
+    expect(pede('atual').valor).toMatch(/150,30/);
+    expect(pede('2026-11').valor).toMatch(/90,00/);
+    expect(pede('2026-11').titulo).toMatch(/^Mercado, nov.*2026$/);
+    expect(pede('todos').valor).toMatch(/240,30/);
+  });
+  it('categoria inteira não depende das linhas escolhidas', () => {
+    const r = interpretar(msg(['somar_gastos', { titulo: 'Comida', mes: 'atual', categoria: 'alimentacao', linhas: [1] }]), 'x', undefined, linhas);
+    expect(r.valor).toMatch(/150,30/);
+  });
+  it('"mercado" não vira a categoria inteira, e acha o nome que o modelo pulou', () => {
+    const t = consulta(perfil({ cartao: [
+      { nome: 'Supermercado Dia', valor: '10,00', cat: 'alimentacao' }, { nome: 'Padaria', valor: '5,00', cat: 'alimentacao' },
+    ] }), hoje).linhas;
+    const r = interpretar(msg(['somar_gastos', { titulo: 'Mercado', mes: 'atual', categoria: 'alimentacao', linhas: [] }]), 'x', undefined, t);
+    expect(r.itens.map((i) => i.nome)).toEqual(['Supermercado Dia']);
+  });
+  it('sem linha nenhuma diz que não achou; pergunta nunca lança', () => {
+    expect(interpretar(msg(['somar_gastos', { titulo: 'Cinema', linhas: [] }]), 'x', undefined, linhas).texto).toMatch(/Não achei.*Cinema/);
+    const junto = msg(['adicionar_gasto_debito', mercado], ['somar_gastos', { titulo: 'Uber', linhas: [3] }]);
+    expect(interpretar(junto, 'quanto gastei de uber no pix', undefined, linhas).tipo).toBe('conta');
   });
 });
 

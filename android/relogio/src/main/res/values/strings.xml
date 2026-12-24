@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">DinPrev</string>
     <string name="tile_descricao">Fale um gasto e o Mr. Din lança</string>
+    <string name="mostrador_sobra">Sobra do mês</string>
+    <string name="mostrador_limite">Limite do cartão</string>
 </resources>

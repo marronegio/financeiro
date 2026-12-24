@@ -5,7 +5,7 @@
 //   situacao                       → { conectado }
 //   resumo                         → totais, compras do crédito à vista e parcelas
 //   excluir   { id, item }         → { tipo: 'excluido' | 'mensagem', ... }
-//   falar     { id, texto, forma } → { tipo: 'lancado' | 'forma' | 'mensagem', ... }
+//   falar     { id, texto, forma } → { tipo: 'lancado' | 'forma' | 'conta' | 'mensagem', ... }
 //   desfazer  { id }               → { tipo: 'desfeito' | 'mensagem', ... }
 // Ações da tela de Configurações (JWT do usuário):
 //   confirmar { codigo, perfil } · listar · desconectar { dispositivo }
@@ -17,7 +17,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { consumeAiCreditFor } from '../_shared/aiCredits.ts'
 import { REGRAS_ONDE_LANCAR, tools } from '../_shared/mrDin.ts'
 import {
-  aplicar, desfazer, excluirCompra, FERRAMENTAS_RELOGIO, hojeBrasilia, interpretar, mensagens, resumir,
+  aplicar, consulta, desfazer, excluirCompra, FERRAMENTAS_RELOGIO, hojeBrasilia, interpretar, mensagens, resumir,
 } from './logica.js'
 
 const cors = {
@@ -117,6 +117,7 @@ async function falar(disp: any, body: any) {
   const barrado = await consumeAiCreditFor(disp.user_id, cors)
   if (barrado) return barrado
 
+  const dados = consulta(perfil, hojeBrasilia())
   const resp = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -125,7 +126,7 @@ async function falar(disp: any, body: any) {
     },
     body: JSON.stringify({
       model: MODEL,
-      messages: mensagens(texto, forma, perfil.data, REGRAS_ONDE_LANCAR),
+      messages: mensagens(texto, forma, perfil.data, REGRAS_ONDE_LANCAR, dados.texto),
       tools: [
         ...tools.filter((t) => t.function.name !== 'navegar_para_tela'),
         ...FERRAMENTAS_RELOGIO,
@@ -140,7 +141,7 @@ async function falar(disp: any, body: any) {
     return erro(502, 'ia_falhou', 'O Mr. Din não respondeu. Tente de novo.')
   }
 
-  const r = interpretar((await resp.json()).choices?.[0]?.message, texto, forma)
+  const r = interpretar((await resp.json()).choices?.[0]?.message, texto, forma, dados.linhas)
   if (r.tipo !== 'lancar') return json(r)
   // deno-lint-ignore no-explicit-any
   const gravado = await gravar(disp, body.id, perfil, (p: any) => aplicar(p, r.acoes, hojeBrasilia()))

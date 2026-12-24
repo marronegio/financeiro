@@ -38,6 +38,11 @@ class Guarda(context: Context) {
         get() = prefs.getStringSet("avisados", null).orEmpty().map(String::toInt).toSet()
         set(v) = prefs.edit { putStringSet("avisados", v.map(Int::toString).toSet()) }
 
+    /** Mostradores que usam nossos números agora. */
+    var mostradores: Set<Int>
+        get() = prefs.getStringSet("mostradores", null).orEmpty().map(String::toInt).toSet()
+        set(v) = prefs.edit { putStringSet("mostradores", v.map(Int::toString).toSet()) }
+
     /** A permissão de notificar só é pedida uma vez. */
     var pediuAvisos: Boolean
         get() = prefs.getBoolean("pediuAvisos", false)

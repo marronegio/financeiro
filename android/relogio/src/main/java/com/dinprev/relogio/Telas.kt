@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -51,6 +52,8 @@ import androidx.wear.compose.material3.curvedText
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+private const val MAX_ITENS = 20
+
 @Composable
 fun MrDinApp(
     vm: MrDinViewModel,
@@ -70,7 +73,7 @@ fun MrDinApp(
             // Copiando o código ou esperando a resposta: a tela não pode apagar.
             val view = LocalView.current
             SideEffect { view.keepScreenOn = t is Tela.Conectar && t.codigo != null || t is Tela.Pensando || t is Tela.Ouvindo }
-            BackHandler(enabled = t is Tela.Lancado || t is Tela.Aviso || t is Tela.Excluir) { vm.inicio() }
+            BackHandler(enabled = t is Tela.Lancado || t is Tela.Aviso || t is Tela.Conta || t is Tela.Excluir) { vm.inicio() }
             BackHandler(enabled = t is Tela.Ouvindo, onBack = onCancelar)
             when (t) {
                 is Tela.Conectar -> Conectar(t, vm::parear)
@@ -102,6 +105,7 @@ fun MrDinApp(
                 is Tela.Forma -> Forma(t.pendente, vm)
                 is Tela.Lancado -> Lancado(t, vm, onFalar)
                 is Tela.Excluir -> Excluir(t, vm)
+                is Tela.Conta -> Conta(t.resposta, vm::inicio, onFalar)
                 is Tela.Aviso -> Aviso(t, vm::inicio, onFalar, onDigitar)
             }
         }
@@ -219,7 +223,7 @@ private fun Inicio(resumo: Resumo?, aguardando: Int, onFalar: () -> Unit, onDigi
     val lado = LocalConfiguration.current.screenWidthDp
     val partes = resumo?.partes.orEmpty()
     PaginaMicrofone(
-        "Falar um gasto", onFalar, { 0f },
+        "Falar com o Mr. Din", onFalar, { 0f },
         atras = {
             Arcos(
                 esquerda = partes.map { it.fracao to corDaParte(it.id) },
@@ -274,7 +278,7 @@ private fun Ouvindo(parcial: String, volume: () -> Float, onTerminar: () -> Unit
     PaginaMicrofone("Terminar de falar", onTerminar, { 0.15f + 0.85f * voz.value }) {
         Titulo("Ouvindo", cor = RoxoClaro)
         Text(
-            parcial.ifEmpty { "Diga o valor, o que foi e como pagou" },
+            parcial.ifEmpty { "Diga um gasto ou faça uma pergunta" },
             Modifier.fillMaxWidth(),
             style = MaterialTheme.typography.titleSmall,
             color = if (parcial.isEmpty()) Suave else Tinta,
@@ -318,6 +322,29 @@ private fun Lancado(t: Tela.Lancado, vm: MrDinViewModel, onFalar: () -> Unit) = 
     }
     Botao("Desfazer", secundario = true) { vm.desfazer(t.id) }
     Botao("Lançar outro", onClick = onFalar)
+}
+
+/** A soma em destaque e, embaixo, o que entrou nela: a pessoa confere sem abrir o celular. */
+@Composable
+private fun Conta(r: Resposta.Conta, ok: () -> Unit, onFalar: () -> Unit) = Pagina {
+    Titulo(r.titulo, Modifier.fillMaxWidth(0.8f).wrapContentWidth())
+    Valor(r.valor, 30.sp, destaque = true)
+    Column(
+        Modifier.fillMaxWidth().cartao().padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        for ((nome, valor) in r.itens.take(MAX_ITENS)) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                nome, Modifier.weight(1f).padding(end = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = Suave, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Valor(valor, 13.sp)
+        }
+        val resto = r.itens.size - MAX_ITENS
+        if (resto > 0) Text("e mais $resto", style = MaterialTheme.typography.bodySmall, color = Suave)
+    }
+    Botao("Falar", onClick = onFalar)
+    TextoBotao("Voltar", ok)
 }
 
 @Composable

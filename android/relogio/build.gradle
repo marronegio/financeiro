@@ -22,8 +22,8 @@ android {
         targetSdkVersion 35
         // Celular e relógio dividem o pacote, então os códigos não podem colidir:
         // os do relógio começam em 1.000.000.
-        versionCode 1000007
-        versionName '1.6.0'
+        versionCode 1000008
+        versionName '1.7.0'
         buildConfigField 'String', 'FUNCAO_URL', "\"${supabaseUrl}/functions/v1/relogio\""
     }
     buildFeatures {
@@ -69,6 +69,7 @@ dependencies {
     implementation 'androidx.wear:wear-phone-interactions:1.1.0'
     // A de cima traz um Fragment antigo, incompatível com o pedido de permissão.
     implementation 'androidx.fragment:fragment:1.8.9'
+    implementation 'androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1'
     implementation 'androidx.wear.tiles:tiles:1.5.0'
     implementation 'androidx.wear.protolayout:protolayout:1.3.0'
     implementation 'androidx.concurrent:concurrent-futures:1.3.0'
